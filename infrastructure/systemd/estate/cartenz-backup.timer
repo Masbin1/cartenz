@@ -1,0 +1,13 @@
+[Unit]
+Description=Cartenz nightly backup, 01:30 WIB (ADR-096 §5)
+Documentation=file:///opt/cartenz/docs/guides/private-cloud-operations.md
+
+[Timer]
+# The host clock is Asia/Jakarta; OnCalendar is local time.
+OnCalendar=*-*-* 01:30:00
+RandomizedDelaySec=10min
+# A run missed while the host was down happens at the next boot.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

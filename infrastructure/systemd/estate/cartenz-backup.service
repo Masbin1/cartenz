@@ -1,0 +1,14 @@
+[Unit]
+Description=Cartenz nightly backup of every provisioned Odoo project (ADR-096 §5)
+Documentation=file:///opt/cartenz/docs/guides/private-cloud-operations.md
+After=postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/cartenz/infrastructure/provisioning/backup-all-projects.sh
+Nice=19
+IOSchedulingClass=idle
+# A backup is a long sequential read; keep it from crowding out the instances.
+CPUQuota=50%
+TimeoutStartSec=4h

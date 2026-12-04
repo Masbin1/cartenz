@@ -1,0 +1,19 @@
+# /etc/cartenz/backup.conf - read by backup-project.sh and backup-all-projects.sh
+# (ADR-096 §5). Install as root:
+#   install -d -m 755 /etc/cartenz
+#   install -m 644 -o root -g root backup.conf.example /etc/cartenz/backup.conf
+# The file is ignored unless it is owned by root and not group/world-writable,
+# because both scripts run as root and source it.
+
+# Tiered retention: keep the newest run of each of the last N days, ISO weeks and
+# months. A run can count for several tiers. Setting any of the three replaces
+# ADR-054's "newest BACKUP_KEEP runs" rule, for platform-triggered backups too.
+BACKUP_KEEP_DAILY=7
+BACKUP_KEEP_WEEKLY=4
+BACKUP_KEEP_MONTHLY=3
+
+# The nightly run refuses to start below this much free space on /.
+BACKUP_MIN_FREE_PERCENT=15
+
+# Where backups go. Same disk as the instances until an off-host copy exists.
+# BACKUP_ROOT=/opt/odoo/backups

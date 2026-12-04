@@ -39,6 +39,23 @@ cd /
 # older ones; nothing outside /opt/odoo/backups is ever touched.
 #
 # --- Host configuration (adapt if your layout differs) -----------------------
+#
+# ADR-096 §5: retention tiers (and BACKUP_ROOT, if moved) are read from a
+# root-owned file, because the platform calls this script through sudo, which
+# resets the environment: a tier set only in a timer's environment would be
+# ignored by every pre-push backup, and the ADR-054 "newest 14" rule would then
+# delete the weekly and monthly runs. The file is honoured only when it is owned
+# by root and writable by nobody else.
+BACKUP_CONFIG_FILE="/etc/cartenz/backup.conf"
+if [[ -f "$BACKUP_CONFIG_FILE" ]]; then
+    if [[ "$(stat -c '%u' "$BACKUP_CONFIG_FILE")" == "0" ]] \
+        && (( (8#$(stat -c '%a' "$BACKUP_CONFIG_FILE") & 8#022) == 0 )); then
+        # shellcheck source=/dev/null
+        source "$BACKUP_CONFIG_FILE"
+    else
+        echo "WARNING: ignoring ${BACKUP_CONFIG_FILE}: it must be owned by root and not group/world-writable." >&2
+    fi
+fi
 BASE_DIR="${BASE_DIR:-/opt/odoo}"
 PROJECTS_DIR="${PROJECTS_DIR:-${BASE_DIR}/projects}"
 BACKUP_ROOT="${BACKUP_ROOT:-${BASE_DIR}/backups}"
@@ -173,8 +190,84 @@ chmod 640 "${DEST}/db.dump" "${DEST}/manifest.json" 2>/dev/null || true
 [[ -f "${DEST}/filestore.tar.gz" ]] && chmod 640 "${DEST}/filestore.tar.gz"
 [[ -f "${DEST}/addons.bundle" ]] && chmod 640 "${DEST}/addons.bundle"
 
-# --- retention: keep the newest BACKUP_KEEP runs ------------------------------
-if [[ "$BACKUP_KEEP" =~ ^[0-9]+$ ]] && (( BACKUP_KEEP > 0 )); then
+# --- retention -----------------------------------------------------------------
+#
+# Tiered (ADR-096 §5) when any BACKUP_KEEP_DAILY / _WEEKLY / _MONTHLY is set:
+# keep the newest run of each of the last N days, of the last N ISO weeks and of
+# the last N months, and remove the rest. A run may count for several tiers.
+# Without those keys the ADR-054 rule applies unchanged: keep the newest
+# BACKUP_KEEP runs.
+#
+# Only directories named like a backup id and holding a manifest.json are
+# counted as complete; a directory without a manifest is a failed run and is
+# removed once it is older than the newest complete one.
+BACKUP_KEEP_DAILY="${BACKUP_KEEP_DAILY:-}"
+BACKUP_KEEP_WEEKLY="${BACKUP_KEEP_WEEKLY:-}"
+BACKUP_KEEP_MONTHLY="${BACKUP_KEEP_MONTHLY:-}"
+
+# Prints the backup directories of one project to remove, one per line.
+# Arguments: <project backup dir> <daily> <weekly> <monthly>
+tiered_prune_list() {
+    local root="$1" keep_d="$2" keep_w="$3" keep_m="$4"
+    local -a runs=()
+    local dir id day week month
+    declare -A seen_d=() seen_w=() seen_m=() keep=()
+    local n_d=0 n_w=0 n_m=0
+
+    mapfile -t runs < <(find "$root" -mindepth 1 -maxdepth 1 -type d \
+        -regextype posix-extended -regex '.*/[0-9]{8}T[0-9]{6}Z' -printf '%f\n' | sort -r)
+
+    for id in "${runs[@]}"; do
+        [[ -f "${root}/${id}/manifest.json" ]] || continue
+        day="${id:0:8}"
+        week="$(date -u -d "${id:0:4}-${id:4:2}-${id:6:2}" +%G-%V)"
+        month="${id:0:6}"
+        if [[ -z "${seen_d[$day]:-}" ]]; then
+            seen_d[$day]=1
+            if (( n_d < keep_d )); then keep[$id]=1; n_d=$((n_d + 1)); fi
+        fi
+        if [[ -z "${seen_w[$week]:-}" ]]; then
+            seen_w[$week]=1
+            if (( n_w < keep_w )); then keep[$id]=1; n_w=$((n_w + 1)); fi
+        fi
+        if [[ -z "${seen_m[$month]:-}" ]]; then
+            seen_m[$month]=1
+            if (( n_m < keep_m )); then keep[$id]=1; n_m=$((n_m + 1)); fi
+        fi
+    done
+
+    # The newest complete run is always kept, whatever the tiers say.
+    for id in "${runs[@]}"; do
+        if [[ -f "${root}/${id}/manifest.json" ]]; then keep[$id]=1; break; fi
+    done
+
+    for id in "${runs[@]}"; do
+        [[ -n "${keep[$id]:-}" ]] && continue
+        dir="${root}/${id}"
+        # An incomplete run newer than every complete one may still be in progress.
+        if [[ ! -f "${dir}/manifest.json" ]]; then
+            local newest_complete=""
+            for c in "${runs[@]}"; do
+                if [[ -f "${root}/${c}/manifest.json" ]]; then newest_complete="$c"; break; fi
+            done
+            [[ -n "$newest_complete" && "$id" < "$newest_complete" ]] || continue
+        fi
+        echo "$dir"
+    done
+}
+
+if [[ -n "${BACKUP_KEEP_DAILY}${BACKUP_KEEP_WEEKLY}${BACKUP_KEEP_MONTHLY}" ]]; then
+    for value in "${BACKUP_KEEP_DAILY:-0}" "${BACKUP_KEEP_WEEKLY:-0}" "${BACKUP_KEEP_MONTHLY:-0}"; do
+        [[ "$value" =~ ^[0-9]+$ ]] || fail "BACKUP_KEEP_DAILY/WEEKLY/MONTHLY must be whole numbers."
+    done
+    mapfile -t OLD < <(tiered_prune_list "${BACKUP_ROOT}/${PROJECT_NAME}" \
+        "${BACKUP_KEEP_DAILY:-0}" "${BACKUP_KEEP_WEEKLY:-0}" "${BACKUP_KEEP_MONTHLY:-0}")
+    for dir in "${OLD[@]:-}"; do
+        [[ -n "$dir" ]] || continue
+        echo "retention: removing ${dir}"
+        rm -rf "$dir"
+    done
+elif [[ "$BACKUP_KEEP" =~ ^[0-9]+$ ]] && (( BACKUP_KEEP > 0 )); then
     mapfile -t OLD < <(find "${BACKUP_ROOT}/${PROJECT_NAME}" -mindepth 1 -maxdepth 1 -type d \
         -regextype posix-extended -regex '.*/[0-9]{8}T[0-9]{6}Z' | sort | head -n -"${BACKUP_KEEP}")
     for dir in "${OLD[@]:-}"; do
