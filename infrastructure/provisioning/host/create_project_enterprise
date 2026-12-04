@@ -136,6 +136,45 @@ NGINX_LINK="${NGINX_ENABLED}/${PROJECT_NAME}"
 DB_NAME="${PROJECT_NAME}"
 
 # ============================================================
+# RESOURCE PROFILE (ADR-096 §4)
+# ============================================================
+# Every instance gets a profile: odoo.conf worker and memory limits plus a
+# systemd drop-in with MemoryHigh/MemoryMax/CPUQuota, so one instance can no
+# longer take the whole host. The table lives in resource-profiles.sh, beside
+# this script and root-owned. RESOURCE_PROFILE is read from the environment of
+# an operator's own run; sudo resets the environment, so a platform run always
+# gets the default.
+
+RESOURCE_PROFILE="${RESOURCE_PROFILE:-dedicated}"
+PROFILES_FILE="$(dirname "$(readlink -f "$0")")/resource-profiles.sh"
+
+if [[ ! -f "$PROFILES_FILE" ]]; then
+    echo "[ERROR] Resource profiles not found at ${PROFILES_FILE}." >&2
+    echo "        Install infrastructure/provisioning/host/resource-profiles.sh beside this script." >&2
+    exit 1
+fi
+
+# shellcheck source=resource-profiles.sh
+source "$PROFILES_FILE"
+
+if ! resource_profile "$RESOURCE_PROFILE"; then
+    echo "[ERROR] Unknown RESOURCE_PROFILE '${RESOURCE_PROFILE}' (pool, dedicated or light)." >&2
+    exit 1
+fi
+
+# With workers = 0 Odoo runs threaded: there is no evented child and nothing
+# listens on the gevent port, and /websocket is served on the HTTP port itself.
+# Nginx's /websocket upstream follows, or live updates break.
+if (( PROFILE_WORKERS == 0 )); then
+    WEBSOCKET_PORT="$HTTP_PORT"
+else
+    WEBSOCKET_PORT="$GEVENT_PORT"
+fi
+
+DROPIN_DIR="${SYSTEMD_DIR}/${SERVICE_NAME}.service.d"
+DROPIN_FILE="${DROPIN_DIR}/10-resources.conf"
+
+# ============================================================
 # COLORS / OUTPUT
 # ============================================================
 
@@ -402,6 +441,7 @@ cleanup() {
 
     if [[ "$CREATED_SERVICE" == true ]]; then
         rm -f "$SERVICE_FILE"
+        rm -rf "$DROPIN_DIR"
     fi
 
     if [[ "$CREATED_NGINX_LINK" == true ]]; then
@@ -559,8 +599,8 @@ data_dir = ${DATA_DIR}
 ; Workers
 ; ==========================================================
 
-workers = 2
-max_cron_threads = 1
+workers = ${PROFILE_WORKERS}
+max_cron_threads = ${PROFILE_MAX_CRON}
 
 ; ==========================================================
 ; Resource Limits
@@ -570,8 +610,8 @@ limit_request = 8192
 limit_time_cpu = 120
 limit_time_real = 240
 
-limit_memory_soft = 2147483648
-limit_memory_hard = 2684354560
+limit_memory_soft = ${PROFILE_LIMIT_SOFT}
+limit_memory_hard = ${PROFILE_LIMIT_HARD}
 
 ; ==========================================================
 ; Logging
@@ -657,6 +697,12 @@ chmod 644 "$SERVICE_FILE"
 
 CREATED_SERVICE=true
 
+mkdir -p "$DROPIN_DIR"
+resource_profile_dropin > "$DROPIN_FILE"
+chmod 644 "$DROPIN_FILE"
+
+success "Resource profile '${RESOURCE_PROFILE}': ${PROFILE_WORKERS} worker(s), MemoryMax=${PROFILE_MEMORY_MAX}, CPUQuota=${PROFILE_CPU_QUOTA}."
+
 systemctl daemon-reload
 
 success "Systemd service created."
@@ -677,7 +723,7 @@ upstream odoo_${PROJECT_NAME} {
 }
 
 upstream odoo_${PROJECT_NAME}_gevent {
-    server 127.0.0.1:${GEVENT_PORT};
+    server 127.0.0.1:${WEBSOCKET_PORT};
 }
 
 server {
