@@ -485,5 +485,6 @@ Each is recorded in an ADR where it is a deviation from the approved architectur
 | What was run, and what it printed | `docs/verification-log.md` |
 | Why a decision was taken | `docs/adr/` |
 | How to create and run a project | `docs/guides/creating-and-running-projects.md` |
+| How the on-premise (private cloud) estate is run: capacity, logs, backups, root steps | `docs/guides/private-cloud-operations.md` (ADR-096) |
 | How to stand this up on a server | `docs/INSTALL-SERVER.md` |
 | How to run it locally | `RUNNING.md` |

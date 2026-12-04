@@ -74,6 +74,42 @@ else
 fi
 
 echo
+echo "Odoo evented (gevent) children"
+# An instance with workers > 0 (prefork) forks `odoo-bin gevent` for /websocket.
+# When the venv cannot import gevent, Odoo respawns that child every ~2 s
+# forever: the unit stays `active` with no restarts, so the unit check above
+# cannot see it (ADR-096). Judged per unit, on three samples two seconds apart:
+# a prefork master whose gevent child is never older than 10 s is respawning.
+# A master with no children at all is threaded (workers = 0) and has no child.
+gevent_age() {
+  ps -o etimes=,args= --ppid "$1" 2>/dev/null | awk '/odoo-bin gevent/ {print $1; exit}'
+}
+GEVENT_CHECKED=0
+for unit in "${ODOO_UNITS[@]:-}"; do
+  [[ -n "$unit" ]] || continue
+  main_pid="$(systemctl show "$unit" -p MainPID --value 2>/dev/null)"
+  [[ "$main_pid" =~ ^[1-9][0-9]*$ ]] || continue
+  children="$(ps -o pid= --ppid "$main_pid" 2>/dev/null | wc -l)"
+  if (( children == 0 )); then
+    ok "$unit: threaded (no workers), no gevent child to check"
+    continue
+  fi
+  GEVENT_CHECKED=$((GEVENT_CHECKED + 1))
+  oldest=-1
+  for _ in 1 2 3; do
+    age="$(gevent_age "$main_pid")"
+    if [[ -n "$age" ]] && (( age > oldest )); then oldest="$age"; fi
+    sleep 2
+  done
+  if (( oldest >= 10 )); then
+    ok "$unit: gevent child up ${oldest}s"
+  else
+    fail "$unit: gevent child respawning (never older than ${oldest/#-1/0}s) - run infrastructure/scripts/repair-odoo-gevent.sh as root"
+  fi
+done
+(( GEVENT_CHECKED > 0 )) || ok "no prefork Odoo instance running"
+
+echo
 echo "Disk headroom"
 for mount in / /var /opt; do
   [[ -d "$mount" ]] || continue

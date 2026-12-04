@@ -357,6 +357,11 @@ sudo systemctl restart odoo-<name>
 Stopping the Cartenz units does not stop the projects: the customer's Odoo keeps
 serving.
 
+An instance that is `active` with no restarts can still be broken: when the venv has
+no `gevent`, Odoo itself respawns the `odoo-bin gevent` child every two seconds, which
+systemd never sees. Check `ps -o etimes=,args= -u odoo | grep 'odoo-bin gevent'` and
+see `docs/guides/private-cloud-operations.md` §2 for the fix.
+
 ## Web push (ADR-065): rotating VAPID keys
 
 Approval / completion / failure push notifications sign every message with a

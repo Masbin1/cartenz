@@ -115,12 +115,12 @@ fi
 
 # --- Confirm the running instances on this venv stopped respawning -----------
 #
-# The respawn loop is visible as a gevent child whose PID keeps changing. Two
-# samples a few seconds apart: the same PID in both means it is staying up.
-gevent_child_pid() {
-    local main_pid="$1"
-    ps -o pid=,args= --ppid "$main_pid" 2>/dev/null \
-        | awk '/odoo-bin gevent/ {print $1; exit}'
+# Judged per unit on three samples two seconds apart: a prefork master whose
+# gevent child is never older than 10 seconds is still respawning. A sample can
+# fall between a child's death and its respawn, so "no child seen" alone is not
+# read as healthy; a master with no children at all is threaded (workers = 0).
+gevent_age() {
+    ps -o etimes=,args= --ppid "$1" 2>/dev/null | awk '/odoo-bin gevent/ {print $1; exit}'
 }
 
 mapfile -t UNITS < <(systemctl list-units --type=service --all --no-legend --plain 2>/dev/null \
@@ -129,24 +129,29 @@ mapfile -t UNITS < <(systemctl list-units --type=service --all --no-legend --pla
 STILL_LOOPING=0
 CHECKED=0
 if [[ "$DRY_RUN" != "1" ]]; then
-    # Give a respawn that was already in flight time to pick up the new package.
-    sleep 5
+    # Let a respawn that was already in flight pick up the new package.
+    sleep 12
 fi
 for unit in "${UNITS[@]}"; do
     main_pid="$(systemctl show "$unit" -p MainPID --value 2>/dev/null || echo 0)"
-    [[ "$main_pid" =~ ^[0-9]+$ && "$main_pid" -gt 0 ]] || continue
+    [[ "$main_pid" =~ ^[1-9][0-9]*$ ]] || continue
     # Only instances running from this venv.
     tr '\0' ' ' < "/proc/${main_pid}/cmdline" 2>/dev/null | grep -q "^${PYTHON_BIN} " || continue
+    if [[ "$(ps -o pid= --ppid "$main_pid" 2>/dev/null | wc -l)" -eq 0 ]]; then
+        info "${unit}: threaded (workers = 0), no gevent child."
+        continue
+    fi
     CHECKED=$((CHECKED + 1))
-    first="$(gevent_child_pid "$main_pid")"
-    sleep 6
-    second="$(gevent_child_pid "$main_pid")"
-    if [[ -z "$first" && -z "$second" ]]; then
-        info "${unit}: no gevent child (workers = 0, threaded mode); nothing to check."
-    elif [[ -n "$first" && "$first" == "$second" ]]; then
-        ok "${unit}: gevent child ${second} is staying up."
+    oldest=-1
+    for _ in 1 2 3; do
+        age="$(gevent_age "$main_pid")"
+        if [[ -n "$age" ]] && (( age > oldest )); then oldest="$age"; fi
+        sleep 2
+    done
+    if (( oldest >= 10 )); then
+        ok "${unit}: gevent child up ${oldest}s."
     else
-        warn "${unit}: gevent child is still respawning (${first:-none} -> ${second:-none})."
+        warn "${unit}: gevent child still respawning (never older than ${oldest/#-1/0}s)."
         STILL_LOOPING=$((STILL_LOOPING + 1))
     fi
 done
