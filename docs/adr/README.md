@@ -120,3 +120,4 @@ ADR-077 to ADR-079 were never used; the gap is deliberate.
 | [ADR-057](ADR-057-merge-to-main-and-project-restart.md) | Merge staging into main, and restart the running instance | Accepted |
 | [ADR-073](ADR-073-fit-gap-database-setup-at-project-creation.md) | Fit-gap database setup at project creation | Proposed |
 | [ADR-075](ADR-075-on-premise-database-injection.md) | An on-premise project's database is reachable — from the brief and from a prompt | Accepted |
+| [ADR-096](ADR-096-on-premise-private-cloud-hosting.md) | On-premise (private cloud) hosting — shared and dedicated instances on the Cartenz host, without Docker | Proposed |
