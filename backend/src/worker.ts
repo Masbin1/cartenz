@@ -26,6 +26,7 @@ import type {
 } from './modules/projects/project-provisioning.queue';
 import { ProjectRestoreService } from './modules/projects/project-restore.service';
 import { ProjectConnectedInstanceService } from './modules/projects/project-connected-instance.service';
+import { EstateMonitorService } from './modules/estate/estate-monitor.service';
 
 /**
  * How often the worker reclaims workspaces whose task has settled but which a
@@ -34,6 +35,8 @@ import { ProjectConnectedInstanceService } from './modules/projects/project-conn
  * already terminal, so the interval is about promptness, not safety.
  */
 const WORKSPACE_RECLAIM_INTERVAL_MS = 5 * 60 * 1000;
+/** ADR-096 §6: the estate monitor samples once a minute. */
+const ESTATE_MONITOR_INTERVAL_MS = 60 * 1000;
 
 /**
  * Agent worker entry point.
@@ -199,11 +202,29 @@ async function bootstrap(): Promise<void> {
   const reclaimTimer = setInterval(() => void reclaim(), WORKSPACE_RECLAIM_INTERVAL_MS);
   reclaimTimer.unref();
 
+  // The estate monitor (ADR-096 §6). Runs only here, in the worker, so there is
+  // exactly one sampler however many API processes run. A tick never throws,
+  // and a slow tick is skipped rather than stacked.
+  const estateMonitor = app.get(EstateMonitorService);
+  let monitoring = false;
+  const monitor = async (): Promise<void> => {
+    if (monitoring || shuttingDown) return;
+    monitoring = true;
+    try {
+      await estateMonitor.tick();
+    } finally {
+      monitoring = false;
+    }
+  };
+  const monitorTimer = setInterval(() => void monitor(), ESTATE_MONITOR_INTERVAL_MS);
+  monitorTimer.unref();
+
   const shutdown = async (signal: string): Promise<void> => {
     // A second signal during shutdown must not start a second shutdown.
     if (shuttingDown) return;
     shuttingDown = true;
     clearInterval(reclaimTimer);
+    clearInterval(monitorTimer);
 
     logger.log(`Received ${signal}; draining the worker`);
 

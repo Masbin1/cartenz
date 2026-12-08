@@ -1,10 +1,12 @@
 import {
   bigint,
+  bigserial,
   boolean,
   index,
   integer,
   jsonb,
   pgTable,
+  real,
   text,
   timestamp,
   uniqueIndex,
@@ -1210,6 +1212,59 @@ export const approvals = pgTable(
  * production database records. Enforcement is in core/audit/redact.ts, through
  * which every write passes; there is no other insert path.
  */
+/**
+ * One sample of one provisioned Odoo unit's cgroup (ADR-096 §6). Minute rows
+ * for 24 hours, folded into 5-minute rows kept for 7 days.
+ */
+export const instanceMetrics = pgTable(
+  'instance_metrics',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    unit: text('unit').notNull(),
+    sampledAt: timestamp('sampled_at', { withTimezone: true }).notNull(),
+    /** 60 for a raw sample, 300 for a folded one. */
+    resolutionS: integer('resolution_s').notNull().default(60),
+    memoryCurrentBytes: bigint('memory_current_bytes', { mode: 'number' }).notNull(),
+    memoryMaxBytes: bigint('memory_max_bytes', { mode: 'number' }),
+    /** Percent of one core over the sample interval; null for the first sample. */
+    cpuPercent: real('cpu_percent'),
+    processes: integer('processes').notNull(),
+    oomKills: integer('oom_kills').notNull().default(0),
+  },
+  (table) => ({
+    byUnitTime: index('instance_metrics_unit_time_idx').on(table.unit, table.sampledAt),
+    byTime: index('instance_metrics_time_idx').on(table.sampledAt),
+  }),
+);
+
+/**
+ * An open or closed estate condition (ADR-096 §6): an instance down, memory
+ * near its cap, an OOM kill, the gevent respawn loop, low disk, a failed or
+ * missed nightly backup. At most one open row per (unit, kind).
+ */
+export const estateAlerts = pgTable(
+  'estate_alerts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** The odoo-* unit, or `host` / `backup` for estate-wide conditions. */
+    unit: text('unit').notNull(),
+    kind: text('kind').notNull(),
+    severity: text('severity', { enum: ['warn', 'fail'] }).notNull().default('warn'),
+    message: text('message').notNull(),
+    openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    /** When the administrators were emailed about it; null until they were. */
+    notifiedAt: timestamp('notified_at', { withTimezone: true }),
+  },
+  (table) => ({
+    openUnique: uniqueIndex('estate_alerts_open_unique')
+      .on(table.unit, table.kind)
+      .where(sql`${table.resolvedAt} IS NULL`),
+    byOpened: index('estate_alerts_opened_idx').on(table.openedAt),
+  }),
+);
+
 export const auditLogs = pgTable(
   'audit_logs',
   {
