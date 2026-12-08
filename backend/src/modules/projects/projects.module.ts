@@ -10,6 +10,8 @@ import { ProjectPreviewController } from './project-preview.controller';
 import { ProjectProvisioningQueue } from './project-provisioning.queue';
 import { ProjectBackupService } from './project-backup.service';
 import { ProjectBackupController } from './project-backup.controller';
+import { ProjectLogsService } from './project-logs.service';
+import { ProjectLogsController } from './project-logs.controller';
 import { ProjectTeardownService } from './project-teardown.service';
 import { ProjectModulesService } from './project-modules.service';
 import { ProjectDbSetupService } from './project-db-setup.service';
@@ -39,6 +41,7 @@ import { ProjectsService } from './projects.service';
     ProjectsController,
     ProjectPreviewController,
     ProjectBackupController,
+    ProjectLogsController,
     ProjectModulesController,
     ProjectCheckoutController,
     ProjectRestoreController,
@@ -53,6 +56,7 @@ import { ProjectsService } from './projects.service';
     ProjectMergeService,
     ProjectPreviewService,
     ProjectBackupService,
+    ProjectLogsService,
     ProjectTeardownService,
     ProjectModulesService,
     ProjectDbSetupService,

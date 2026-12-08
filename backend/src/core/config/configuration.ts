@@ -387,6 +387,39 @@ const environmentSchema = z.object({
     .default('/opt/cartenz/infrastructure/provisioning/teardown-project.sh'),
 
   /**
+   * Absolute path to the project log reader (ADR-096 §7).
+   *
+   * Prints the tail of a provisioned project's own logs/odoo.log, which is
+   * odoo-owned and unreadable to the platform user. Read-only. Same posture as
+   * the other provisioning scripts: defaulted, and empty disables the log
+   * viewer on a deployment that has not installed the script's sudoers entry.
+   */
+  PROJECT_LOGS_SCRIPT: z
+    .string()
+    .default('/opt/cartenz/infrastructure/provisioning/project-logs.sh'),
+
+  /**
+   * The memory, in MiB, the provisioned Odoo instances on this host may be
+   * capped at in total (ADR-096 §4). Provisioning refuses a new instance when
+   * the sum of every running odoo-* unit's MemoryMax plus the new instance's
+   * profile would exceed it. 0 disables the check.
+   *
+   * The default suits the 3.8 GiB Cartenz host: total RAM less about 1 GiB for
+   * the platform's own units and headroom for the page cache.
+   */
+  ESTATE_MEMORY_BUDGET_MB: z.coerce.number().int().min(0).max(1048576).default(2560),
+
+  /**
+   * MemoryMax, in MiB, assumed for a provisioned instance whose unit has no
+   * cap yet (created before ADR-096). Counting it as 0 would let the budget
+   * admit instances the host cannot carry.
+   */
+  ESTATE_UNCAPPED_INSTANCE_MB: z.coerce.number().int().min(0).max(1048576).default(900),
+
+  /** MemoryMax, in MiB, of the profile a new dedicated instance gets (ADR-096 §4). */
+  ESTATE_DEDICATED_PROFILE_MB: z.coerce.number().int().min(64).max(1048576).default(900),
+
+  /**
    * Where an operator places the odoo.sh backup zips a restore reads (ADR-067).
    *
    * Read only to *list* what is available; the script resolves its own copy of
@@ -818,6 +851,12 @@ export interface AppConfig {
      * removes the platform's own database row.
      */
     readonly teardownScript: string | null;
+    /**
+     * The project log reader (ADR-096 §7), or null when the deployment has not
+     * configured one. Null disables the log viewer: the guard refuses the
+     * invocation and the portal says why.
+     */
+    readonly logsScript: string | null;
     /** Where the operator places odoo.sh backup zips (ADR-067). Read-only. */
     readonly restoreStagingDir: string;
     readonly portRangeStart: number;
@@ -915,6 +954,15 @@ export interface AppConfig {
     /** Null when mail is off. */
     readonly smtpUrl: string | null;
     readonly from: string;
+  };
+  /** Host-level limits for the provisioned estate (ADR-096 §4, §6). */
+  readonly estate: {
+    /** Total MemoryMax, in MiB, the odoo-* units may add up to. 0 disables the check. */
+    readonly memoryBudgetMb: number;
+    /** MemoryMax, in MiB, assumed for an instance whose unit has no cap. */
+    readonly uncappedInstanceMb: number;
+    /** MemoryMax, in MiB, of the profile a new dedicated instance gets. */
+    readonly dedicatedProfileMb: number;
   };
 }
 
@@ -1053,6 +1101,9 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
   }
   // ADR-054, the same shape as the pull: empty disables the feature rather than
   // offering a backup the second gate would refuse every time.
+  if (env.PROJECT_LOGS_SCRIPT && !isAbsolute(env.PROJECT_LOGS_SCRIPT)) {
+    throw new ConfigurationError(['PROJECT_LOGS_SCRIPT must be an absolute path.']);
+  }
   if (env.PROJECT_BACKUP_SCRIPT && !isAbsolute(env.PROJECT_BACKUP_SCRIPT)) {
     throw new ConfigurationError(['PROJECT_BACKUP_SCRIPT must be an absolute path.']);
   }
@@ -1251,6 +1302,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
       restartScript: emptyToUndefined(env.PROJECT_RESTART_SCRIPT) ?? null,
       restoreScript: emptyToUndefined(env.PROJECT_RESTORE_SCRIPT) ?? null,
       teardownScript: emptyToUndefined(env.PROJECT_TEARDOWN_SCRIPT) ?? null,
+      logsScript: emptyToUndefined(env.PROJECT_LOGS_SCRIPT) ?? null,
       restoreStagingDir: env.PROJECT_RESTORE_STAGING_DIR,
       portRangeStart: env.PROJECT_PORT_RANGE_START,
       portRangeEnd: env.PROJECT_PORT_RANGE_END,
@@ -1353,6 +1405,11 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     mail: {
       smtpUrl: emptyToUndefined(env.SMTP_URL)?.trim() ?? null,
       from: emptyToUndefined(env.MAIL_FROM)?.trim() ?? 'Cartenz <no-reply@linkederp.com>',
+    },
+    estate: {
+      memoryBudgetMb: env.ESTATE_MEMORY_BUDGET_MB,
+      uncappedInstanceMb: env.ESTATE_UNCAPPED_INSTANCE_MB,
+      dedicatedProfileMb: env.ESTATE_DEDICATED_PROFILE_MB,
     },
   };
 }

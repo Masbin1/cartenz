@@ -196,6 +196,8 @@ export class CommandRunner {
   private readonly restoreScript: string;
   /** The project-teardown script sudo may be asked to run (ADR-068). */
   private readonly teardownScript: string;
+  /** The project log reader sudo may be asked to run (ADR-096). */
+  private readonly logsScript: string;
   /** Settings that enable a guarded subcommand, by setting name. */
   private readonly enabled: Readonly<Record<string, boolean>>;
 
@@ -275,6 +277,11 @@ export class CommandRunner {
     // widest-reaching grant after restore.
     this.teardownScript = config.provisioning?.enabled
       ? (config.provisioning.teardownScript ?? '')
+      : '';
+    // ADR-096. Same posture again: empty PROJECT_LOGS_SCRIPT is the off
+    // switch. Read-only, the narrowest of the grants.
+    this.logsScript = config.provisioning?.enabled
+      ? (config.provisioning.logsScript ?? '')
       : '';
 
     if (config.validation.enabled) {
@@ -376,6 +383,7 @@ export class CommandRunner {
         this.teardownScript || null,
         this.dbSetupScript || null,
         this.recordsScript || null,
+        this.logsScript || null,
       );
     }
 
@@ -694,6 +702,7 @@ export function assertProvisioningInvocation(
   teardownScript: string | null = null,
   dbSetupScript: string | null = null,
   recordsScript: string | null = null,
+  logsScript: string | null = null,
 ): void {
   if (args[0] !== '-n') {
     throw new CommandArgumentError(
@@ -720,6 +729,7 @@ export function assertProvisioningInvocation(
   const isRestart = restartScript !== null && script === restartScript;
   const isRestore = restoreScript !== null && script === restoreScript;
   const isTeardown = teardownScript !== null && script === teardownScript;
+  const isLogs = logsScript !== null && script === logsScript;
 
   if (
     !isCreate &&
@@ -733,7 +743,8 @@ export function assertProvisioningInvocation(
     !isRecords &&
     !isRestart &&
     !isRestore &&
-    !isTeardown
+    !isTeardown &&
+    !isLogs
   ) {
     const configured = [
       ...createScripts,
@@ -748,6 +759,7 @@ export function assertProvisioningInvocation(
       ...(restartScript ? [restartScript] : []),
       ...(restoreScript ? [restoreScript] : []),
       ...(teardownScript ? [teardownScript] : []),
+      ...(logsScript ? [logsScript] : []),
     ];
     throw new CommandArgumentError(
       `"${script}" is not a configured provisioning script. Configured: ` +
@@ -871,6 +883,25 @@ export function assertProvisioningInvocation(
   // is distinguishable from them only by its configured path. Nothing in the
   // argument vector steers which unit, database or directory is affected:
   // that is derived entirely inside the script from the project name alone.
+  // ADR-096 §7. `-n <script> <project-name> <lines>`: a line count from 1 to
+  // 2000, digits only, the same bound the script enforces itself.
+  if (isLogs) {
+    const lines = args[3];
+    if (!lines || !/^[0-9]{1,4}$/.test(lines) || Number(lines) < 1 || Number(lines) > 2000) {
+      throw new CommandArgumentError(
+        `The log reader takes a line count from 1 to 2000 as the third argument; got ` +
+          `"${String(lines)}".`,
+      );
+    }
+    if (args.length !== 4) {
+      throw new CommandArgumentError(
+        `The log reader takes exactly "-n <script> <project-name> <lines>"; got ` +
+          `${args.length} arguments.`,
+      );
+    }
+    return;
+  }
+
   if (isTeardown) {
     if (args.length !== 3) {
       throw new CommandArgumentError(

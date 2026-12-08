@@ -628,6 +628,68 @@ describe('assertProvisioningInvocation - teardown', () => {
 });
 
 /**
+ * The project log reader guard (ADR-096 §7).
+ *
+ * `-n <logs-script> <project-name> <lines>`, the line count bounded to 1..2000
+ * exactly as the script bounds it.
+ */
+describe('assertProvisioningInvocation - log reader', () => {
+  const createScripts = ['/opt/odoo/scripts/create_project', '/opt/odoo/scripts/create_project_enterprise'];
+  const grantScript = '/opt/cartenz/infrastructure/provisioning/grant-addons-write.sh';
+  const logsScript = '/opt/cartenz/infrastructure/provisioning/project-logs.sh';
+
+  /** The log reader is the fourteenth positional parameter. */
+  const call = (args: string[], configured: string | null = logsScript) =>
+    assertProvisioningInvocation(
+      args,
+      createScripts,
+      grantScript,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      configured,
+    );
+
+  it('permits a well-formed log read', () => {
+    expect(() => call(['-n', logsScript, 'fitgapklinik', '500'])).not.toThrow();
+    expect(() => call(['-n', logsScript, 'fitgapklinik', '1'])).not.toThrow();
+    expect(() => call(['-n', logsScript, 'fitgapklinik', '2000'])).not.toThrow();
+  });
+
+  it('refuses a line count outside 1..2000 or not made of digits', () => {
+    for (const bad of ['0', '2001', '99999', '-5', '10.5', 'abc', '', '1e3']) {
+      expect(() => call(['-n', logsScript, 'fitgapklinik', bad])).toThrow(CommandArgumentError);
+    }
+  });
+
+  it('refuses a missing line count and an extra argument', () => {
+    expect(() => call(['-n', logsScript, 'fitgapklinik'])).toThrow(CommandArgumentError);
+    expect(() => call(['-n', logsScript, 'fitgapklinik', '500', '--follow'])).toThrow(
+      CommandArgumentError,
+    );
+  });
+
+  it('refuses an invalid project name', () => {
+    for (const bad of ['', '-x', 'UPPER', '../escape', 'a;rm -rf /']) {
+      expect(() => call(['-n', logsScript, bad, '500'])).toThrow(CommandArgumentError);
+    }
+  });
+
+  it('refuses the log reader when it is not configured', () => {
+    expect(() => call(['-n', logsScript, 'fitgapklinik', '500'], null)).toThrow(
+      /not a configured provisioning script/,
+    );
+  });
+});
+
+/**
  * The HTTPS-issuance invocation guard (ADR-040).
  *
  * Same narrowing discipline as the create/grant shapes above: `sudo` is a wide
