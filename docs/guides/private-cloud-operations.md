@@ -256,6 +256,52 @@ prompt to read the subscription back through Odoo's API, never as an instruction
 | --- | --- | --- |
 | Now | `infrastructure/scripts/repair-odoo-gevent.sh` | §2 `ps` check: steady ages |
 | Now, after the above | §3 truncate + vacuum + caps | `df -h /` |
-| ADR-096 Phase 1 | Install drop-ins, backup timer, logrotate file; add `project-logs.sh` to sudoers; restart Odoo units once | `systemctl show odoo-<name> -p MemoryMax` |
+| ADR-096 Phase 1 | `DRY_RUN=1 infrastructure/scripts/install-private-cloud-phase1.sh`, then without `DRY_RUN` (below) | below |
+| ADR-096 Phase 1, per instance | `DRY_RUN=1 infrastructure/provisioning/apply-resource-profile.sh <name> dedicated`, then without `DRY_RUN`; restarts that instance | `systemctl show odoo-<name> -p MemoryMax` |
 | ADR-096 Phase 2 | Create role `odoo_pool` and the pool unit; add pool scripts to sudoers | §5 checks in ADR-096 Verification |
 | ADR-096 Phase 3 | Add `add-project-domain.sh` to sudoers; fields and automation rule in LinkedERP's Odoo | ADR-096 Verification 7 |
+
+### Phase 1 in one command
+
+`install-private-cloud-phase1.sh` does every Phase 1 host step that is safe to
+do in one pass, each idempotent and reported:
+
+1. gevent into `/opt/odoo/venv` (skipped when it already imports).
+2. `resource-profiles.sh`, `create_project`, `create_project_enterprise` into
+   `/opt/odoo/scripts` (an existing create script is kept as `.bak-<date>`).
+3. The sudoers file, checked with `visudo -cf` before it is installed; the
+   previous copy is kept in `/root`.
+4. `/etc/cartenz/backup.conf` (only when absent) and the
+   `cartenz-backup.{service,timer}` units, enabled.
+5. `/etc/logrotate.d/odoo-projects`; journald capped at 1 GiB; the rsyslog rule
+   for `/var/log/syslog` made daily with `maxsize 500M` (edited copy checked
+   with `logrotate -d` first; previous kept in `/root`).
+6. `OOMScoreAdjust=-500` drop-ins for the platform units.
+7. Swaps the staged builds in (`backend/dist.new` to `dist`, `frontend/.next.new`
+   to `.next`; the previous kept as `.prev`) and restarts `cartenz-api`,
+   `cartenz-worker`, `cartenz-portal`, then checks API health. On a failed
+   health check it prints the three commands that put the `.prev` builds back.
+
+It never applies a resource profile to a running instance: that restarts the
+client's Odoo, so it stays a deliberate step per instance.
+
+The platform user stages the builds beforehand, without root and without
+touching what is serving:
+
+```bash
+cd /opt/cartenz/backend && rm -rf dist.new && npx tsc -p tsconfig.build.json --noCheck --outDir dist.new
+cd /opt/cartenz/frontend && rm -rf .next.new && NODE_OPTIONS=--max-old-space-size=1024 \
+  NODE_ENV=production NEXT_DIST_DIR=.next.new npm run build
+git -C /opt/cartenz checkout -- frontend/next-env.d.ts   # the staged build rewrites it
+```
+
+Verify afterwards, without root:
+
+| Check | Expected |
+| --- | --- |
+| `sudo -n -l \| grep -c project-logs.sh` | `1` |
+| `systemctl list-timers cartenz-backup.timer` | next run 01:30 |
+| `ls /etc/logrotate.d/odoo-projects /etc/systemd/journald.conf.d/cartenz.conf` | both present |
+| `systemctl show cartenz-api -p OOMScoreAdjust` | `-500` |
+| Portal sidebar, as an administrator | an `Estate` item |
+
