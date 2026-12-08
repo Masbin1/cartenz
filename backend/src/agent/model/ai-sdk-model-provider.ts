@@ -442,7 +442,17 @@ export class AiSdkModelProvider implements ModelProvider {
         ...(request.maxSteps > 1
           ? {
               prepareStep: ({ stepNumber }: { stepNumber: number }) =>
-                stepNumber >= request.maxSteps - 1 ? { toolChoice: 'none' as const } : undefined,
+                stepNumber >= request.maxSteps - 1
+                  ? {
+                      toolChoice: 'none' as const,
+                      // Told, not just deprived of tools: a model that does not
+                      // know this is its last turn writes "I will check X next"
+                      // and stops, which leaves the answer hanging. Stating what
+                      // is still open is what lets the next message in the
+                      // conversation pick the work up where this run ended.
+                      system: `${request.system}\n\n${FINAL_STEP_INSTRUCTION}`,
+                    }
+                  : undefined,
             }
           : {}),
         temperature: this.config.ai.temperature,
@@ -714,6 +724,20 @@ function withExplicitStream(body: Record<string, unknown>): Record<string, unkno
  * endpoint, which returns a complete, parseable plan under json_object and
  * prose without it.
  */
+/**
+ * Appended to the system prompt on a tool loop's last permitted step, the one
+ * sent without tools. The person reads this answer and may say "continue";
+ * the next task sees it in the conversation context (ADR-074), so it must say
+ * what is done and what is not, never promise work this run cannot do.
+ */
+export const FINAL_STEP_INSTRUCTION = [
+  '# Last step',
+  'This is your last step in this run: no tool is available any more. Answer now from what you',
+  'have already read. State plainly: what you found; what you could not check yet; and the next',
+  'check to run if the person asks you to continue. Do not say you will do something next in',
+  'this reply - this run ends with it.',
+].join('\n');
+
 function withJsonObjectMode(body: Record<string, unknown>): Record<string, unknown> {
   const withStream = withExplicitStream(body);
   // A caller that already set a response_format knows better than this default.

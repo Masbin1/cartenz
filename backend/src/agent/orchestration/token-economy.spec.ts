@@ -115,6 +115,18 @@ describe('the tool loop, against a live endpoint', () => {
     expect(result.value.summary).toBe('Here is what I found.');
   });
 
+  it('tells the last step it is the last, so the answer states what is still open', async () => {
+    await run(3);
+
+    const systemOf = (body: Record<string, unknown>) =>
+      JSON.stringify((body.messages as { role: string; content: unknown }[]).filter((m) => m.role === 'system'));
+
+    expect(systemOf(received[2])).toContain('This is your last step in this run');
+    expect(systemOf(received[2])).toContain('what you could not check yet');
+    expect(systemOf(received[0])).not.toContain('last step');
+    expect(systemOf(received[1])).not.toContain('last step');
+  });
+
   it('records the tokens of every step, not only the last one', async () => {
     const result = await run(3);
 
