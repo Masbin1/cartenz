@@ -1,4 +1,5 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { EstateCapacityService } from '../estate/estate-capacity.service';
 import { createConnection } from 'node:net';
 import { and, gte, lte } from 'drizzle-orm';
 import { CommandRunner } from '../../core/process/command-runner.service';
@@ -107,6 +108,7 @@ export class ProjectProvisioningService {
     private readonly commands: CommandRunner,
     private readonly database: DatabaseService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Optional() private readonly capacity?: EstateCapacityService,
   ) {}
 
   /** True when this deployment is configured to provision real instances. */
@@ -149,6 +151,28 @@ export class ProjectProvisioningService {
         stderr: '',
         https: noHttps,
       };
+    }
+
+    // ADR-096 §4: refuse before anything is created when the host cannot carry
+    // another instance. The project row is still written by the caller, with
+    // this message as its provisioning error, so nothing is lost and the person
+    // sees why.
+    if (this.capacity) {
+      const budget = await this.capacity.checkBudget();
+      if (!budget.allowed) {
+        this.logger.warn(`Refused to provision "${input.technicalName}": ${budget.message}`);
+        return {
+          provisioned: false,
+          port: null,
+          url: null,
+          masterPassword: null,
+          databaseName: null,
+          error: budget.message,
+          stdout: '',
+          stderr: '',
+          https: noHttps,
+        };
+      }
     }
 
     const port = await this.allocatePort();

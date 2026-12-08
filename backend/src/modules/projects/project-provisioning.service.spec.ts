@@ -2,6 +2,7 @@ import { ProjectProvisioningService } from './project-provisioning.service';
 import type { CommandRunner, CommandResult } from '../../core/process/command-runner.service';
 import type { DatabaseService } from '../../core/database/database.service';
 import type { AppConfig } from '../../core/config/configuration';
+import type { EstateCapacityService } from '../estate/estate-capacity.service';
 
 /**
  * ADR-056. Two things are asserted here that nothing else can assert:
@@ -24,7 +25,9 @@ interface Run {
   readonly args: readonly string[];
 }
 
-function harness(overrides: { enabled?: boolean; version?: string | null } = {}) {
+function harness(
+  overrides: { enabled?: boolean; version?: string | null; budget?: EstateCapacityService } = {},
+) {
   const runs: Run[] = [];
   const enqueued: unknown[] = [];
 
@@ -79,7 +82,7 @@ function harness(overrides: { enabled?: boolean; version?: string | null } = {})
     process: { maxTimeoutMs: 300_000, timeoutMs: 60_000 },
   } as unknown as AppConfig;
 
-  const service = new ProjectProvisioningService(commands, database, config);
+  const service = new ProjectProvisioningService(commands, database, config, overrides.budget);
 
   return { service, runs, enqueued };
 }
@@ -239,5 +242,56 @@ describe('ProjectProvisioningService — selective worker path (ADR-056)', () =>
 
     expect(runs[0].args[1]).toBe('/opt/odoo/scripts/create_project');
     expect(runs[0].args[6]).toBe('stock');
+  });
+});
+
+describe('ProjectProvisioningService — host memory budget (ADR-096 §4)', () => {
+  const refusing = {
+    checkBudget: async () => ({
+      allowed: false,
+      committedMb: 1800,
+      requestedMb: 900,
+      budgetMb: 2560,
+      message: 'This host has no room for another Odoo instance: capped at 1800 MiB of 2560 MiB.',
+    }),
+  } as unknown as EstateCapacityService;
+
+  const admitting = {
+    checkBudget: async () => ({
+      allowed: true,
+      committedMb: 0,
+      requestedMb: 900,
+      budgetMb: 2560,
+      message: null,
+    }),
+  } as unknown as EstateCapacityService;
+
+  it('refuses before running any script when the budget is exceeded', async () => {
+    const { service, runs } = harness({ budget: refusing });
+
+    const result = await service.provision({ ...base, odooVersion: '19.0' });
+
+    expect(result.provisioned).toBe(false);
+    expect(result.port).toBeNull();
+    expect(result.error).toMatch(/no room for another Odoo instance/);
+    expect(runs).toHaveLength(0);
+  });
+
+  it('refuses a selective install before it is queued', async () => {
+    const { service, runs } = harness({ budget: refusing });
+
+    const result = await service.provision({ ...base, odooVersion: '19.0', modules: ['sale'] });
+
+    expect(result.pending).not.toBe(true);
+    expect(result.error).toMatch(/no room/);
+    expect(runs).toHaveLength(0);
+  });
+
+  it('provisions as before when the budget admits it', async () => {
+    const { service, runs } = harness({ budget: admitting });
+
+    await service.provision({ ...base, odooVersion: '19.0' });
+
+    expect(runs[0].args[1]).toBe('/opt/odoo/scripts/create_project_enterprise');
   });
 });

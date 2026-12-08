@@ -15,6 +15,7 @@ import { HealthModule } from './modules/health/health.module';
 import { ModelSettingsModule } from './modules/settings/model-settings.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { ProjectsModule } from './modules/projects/projects.module';
+import { EstateModule } from './modules/estate/estate.module';
 import { ProjectAccessModule } from './modules/project-access/project-access.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { TasksModule } from './modules/tasks/tasks.module';
@@ -50,6 +51,7 @@ import { BrowserModule } from './modules/browser/browser.controller';
     HealthModule,
     ModelSettingsModule,
     SettingsModule,
+    EstateModule,
     ProjectsModule,
     ProjectAccessModule,
     DocumentsModule,
