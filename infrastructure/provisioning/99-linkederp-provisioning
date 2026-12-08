@@ -123,6 +123,13 @@
 #     (operation, model, fields, values) arrives on stdin, never as an
 #     argument.
 #
+#   - The fourteenth is the project log reader (ADR-096 §7):
+#     infrastructure/provisioning/project-logs.sh prints the tail (at most
+#     2,000 lines) of a project's own logs/odoo.log, which is odoo-owned and
+#     unreadable to the platform user. Read-only; refuses a log that resolves
+#     outside the project directory. Shape: `-n <script> <project-name>
+#     <lines>`.
+#
 #   - `sudo -l -U cartenz` on the host shows exactly this rule; there is no
 #     wildcard sudo access anywhere else for this user.
 #
@@ -142,7 +149,8 @@ Cmnd_Alias LINKEDERP_PROVISION = \
     /opt/cartenz/infrastructure/provisioning/restore-existing-instance.sh, \
     /opt/cartenz/infrastructure/provisioning/apply-db-setup.sh, \
     /opt/cartenz/infrastructure/provisioning/teardown-project.sh, \
-    /opt/cartenz/infrastructure/provisioning/project-records.sh
+    /opt/cartenz/infrastructure/provisioning/project-records.sh, \
+    /opt/cartenz/infrastructure/provisioning/project-logs.sh
 
 cartenz ALL=(root) NOPASSWD: LINKEDERP_PROVISION
 

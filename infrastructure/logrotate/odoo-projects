@@ -1,0 +1,19 @@
+# /etc/logrotate.d/odoo-projects (ADR-096 §7) - install as root:
+#   install -m 644 -o root -g root /opt/cartenz/infrastructure/logrotate/odoo-projects /etc/logrotate.d/odoo-projects
+#   logrotate -d /etc/logrotate.d/odoo-projects     # dry run, must print no error
+#
+# Each Odoo instance writes logs/odoo.log under its project directory and keeps
+# the file open; copytruncate rotates it without a restart. `su odoo odoo`
+# because the directories are odoo-owned (logrotate refuses to rotate in a
+# directory writable by a non-root user otherwise).
+/opt/odoo/projects/*/logs/*.log /opt/odoo20/projects/*/logs/*.log {
+    su odoo odoo
+    daily
+    rotate 7
+    maxsize 200M
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+}
