@@ -107,8 +107,26 @@ export type ModelImplementationPlan = z.infer<typeof implementationPlanSchema>;
  * the platform fills the two fields with empty arrays so the persisted plan keeps
  * one shape across every mode.
  */
-export const odooOnlinePlanSchema = implementationPlanSchema.omit({
-  filesToModify: true,
-  validation: true,
-  delivery: true,
-});
+export const odooOnlinePlanSchema = implementationPlanSchema
+  .omit({
+    filesToModify: true,
+    validation: true,
+    delivery: true,
+  })
+  .extend({
+    /**
+     * True when the request only asks to look something up or explain it - an
+     * investigation, a count, "why is this 0?" - and nothing on the instance
+     * is to be created or changed. The Odoo Online counterpart of a
+     * repository plan's empty `filesToModify` (ADR-096 follow-up): without it
+     * a correct read-only answer was failed as "changed nothing on the
+     * instance", after the whole plan-and-implement cost had been paid.
+     */
+    readOnly: z
+      .boolean()
+      .default(false)
+      .describe(
+        'true when the request only reads or explains (no record, field, model or view is ' +
+          'created or changed); false when anything on the instance is to change.',
+      ),
+  });

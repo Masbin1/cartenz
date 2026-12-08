@@ -313,8 +313,8 @@ describe('TasksService.cancel — closes a pending approval (ai-office attention
  * name a kind is classified from its own text, regardless of project type.
  */
 describe('TasksService.create — task kind auto-detection (ADR-088, ADR-095)', () => {
-  const makeService = (projectType: string, classify: jest.Mock) => {
-    const project = { projectType, repositoryUrl: null, name: 'P' };
+  const makeService = (projectType: string, classify: jest.Mock, localProviderOnly = false) => {
+    const project = { projectType, repositoryUrl: null, name: 'P', localProviderOnly };
 
     const database = {
       db: {
@@ -371,7 +371,7 @@ describe('TasksService.create — task kind auto-detection (ADR-088, ADR-095)', 
   it('classifies an odoo_online request that named no kind', async () => {
     const classify = jest.fn().mockResolvedValue('chat');
     await submit(makeService('odoo_online', classify));
-    expect(classify).toHaveBeenCalledWith('add a field', 'project-1');
+    expect(classify).toHaveBeenCalledWith('add a field', 'project-1', false);
   });
 
   it('does not classify when the caller already named a kind', async () => {
@@ -383,13 +383,19 @@ describe('TasksService.create — task kind auto-detection (ADR-088, ADR-095)', 
   it('classifies an odoo.sh request that named no kind (ADR-095)', async () => {
     const classify = jest.fn().mockResolvedValue('chat');
     await submit(makeService('odoo_sh', classify));
-    expect(classify).toHaveBeenCalledWith('add a field', 'project-1');
+    expect(classify).toHaveBeenCalledWith('add a field', 'project-1', false);
   });
 
   it('classifies an on-premise request that named no kind (ADR-095)', async () => {
     const classify = jest.fn().mockResolvedValue('chat');
     await submit(makeService('on_premise', classify));
-    expect(classify).toHaveBeenCalledWith('add a field', 'project-1');
+    expect(classify).toHaveBeenCalledWith('add a field', 'project-1', false);
+  });
+
+  it('keeps a local-only project\'s classification on on-host models (ADR-055)', async () => {
+    const classify = jest.fn().mockResolvedValue('chat');
+    await submit(makeService('odoo_online', classify, true));
+    expect(classify).toHaveBeenCalledWith('add a field', 'project-1', true);
   });
 
   it('does not classify on odoo.sh when the caller already named a kind', async () => {

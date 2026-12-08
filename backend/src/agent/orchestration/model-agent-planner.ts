@@ -132,7 +132,12 @@ export class ModelAgentPlanner {
   constructor(private readonly providers: ModelProviderResolver) {}
 
   async createPlan(input: ModelPlanningInput): Promise<PlanningOutcome> {
-    const provider = await this.providers.forProject(input.projectId);
+    // ADR-055: a local-only project keeps the planning call on on-host models.
+    // The input carried the flag; dropping it here sent such a project's
+    // request to whatever the chain's first member was.
+    const provider = await this.providers.forProject(input.projectId, {
+      localOnly: input.localProviderOnly,
+    });
 
     const system = buildSystemPrompt({
       projectName: input.projectName,
@@ -188,7 +193,12 @@ export class ModelAgentPlanner {
    * whatever produced it and the portal needs no special case.
    */
   async createOdooOnlinePlan(input: OdooOnlinePlanningInput): Promise<PlanningOutcome> {
-    const provider = await this.providers.forProject(input.projectId);
+    // ADR-055: a local-only project keeps the planning call on on-host models.
+    // The input carried the flag; dropping it here sent such a project's
+    // request to whatever the chain's first member was.
+    const provider = await this.providers.forProject(input.projectId, {
+      localOnly: input.localProviderOnly,
+    });
 
     const system = buildSystemPrompt({
       projectName: input.projectName,
@@ -534,6 +544,9 @@ function buildOdooOnlinePlanningInstruction(grantedTools: readonly string[]): st
         ]),
     '',
     'Requirements for the plan:',
+    '- Set readOnly to true when the request only asks to check, find, count or explain',
+    '  something and nothing on the instance is to be created or changed; the answer is',
+    '  then the deliverable. Set it to false whenever anything is to be created or changed.',
     '- Do not name files, modules, branches or commits. None exist here.',
     '- Never plan a step that uses a tool not listed above. If the request needs one',
     '  (e.g. it asks for sample data but odoo_create_records is not listed), say so in',

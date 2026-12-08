@@ -22,6 +22,12 @@ export interface ImplementationPlan {
   readonly delivery?: 'commit' | 'push_existing';
   readonly validation: readonly string[];
   readonly risks: readonly string[];
+  /**
+   * Odoo Online only: the plan changes nothing on the instance (an
+   * investigation or an explanation). Optional so plans persisted before it
+   * existed keep the strict "must change something" rule.
+   */
+  readonly readOnly?: boolean;
   /** True while the plan is produced by the mock planner (ADR-013). */
   readonly generatedBy: string;
 }

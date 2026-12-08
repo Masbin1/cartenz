@@ -336,6 +336,16 @@ export class ModelImplementationLoop {
       steps: input.plan.steps,
       filesToModify: input.plan.filesToModify,
       risks: input.plan.risks,
+      // Odoo Online: the approved plan only reads. Stated so the model does
+      // not write something to "show work", and answers instead.
+      ...(input.plan.readOnly === true
+        ? {
+            readOnly: true,
+            note:
+              'This approved plan only reads the instance. Create or change nothing; ' +
+              'your final summary is the answer the person receives.',
+          }
+        : {}),
     };
 
     return [

@@ -55,6 +55,28 @@ describe('TaskKindClassifier', () => {
     expect(seen).toEqual([{ projectId: 'p1', options: { fast: true } }]);
   });
 
+  it('keeps a local-only project on on-host models (ADR-055)', async () => {
+    const seen: unknown[] = [];
+    const resolver = {
+      forProject: async (projectId: string, options: unknown) => {
+        seen.push({ projectId, options });
+        return {
+          generateStructured: (async () => ({
+            value: { kind: 'chat' },
+            usage: { inputTokens: 1, outputTokens: 1, durationMs: 1 },
+            boundaryFindings: [],
+            redactionCount: 0,
+            steps: 1,
+          })) as ModelProvider['generateStructured'],
+        } as unknown as ModelProvider;
+      },
+    } as unknown as ModelProviderResolver;
+
+    await new TaskKindClassifier(resolver).classify('Add a field', 'p1', true);
+
+    expect(seen).toEqual([{ projectId: 'p1', options: { fast: true, localOnly: true } }]);
+  });
+
   it('defaults to change when the provider throws', async () => {
     const classifier = new TaskKindClassifier(
       resolverReturning({

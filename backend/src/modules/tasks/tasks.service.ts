@@ -106,6 +106,7 @@ export class TasksService {
         projectType: projects.projectType,
         repositoryUrl: projects.repositoryUrl,
         name: projects.name,
+        localProviderOnly: projects.localProviderOnly,
       })
       .from(projects)
       .where(eq(projects.id, projectId))
@@ -128,7 +129,11 @@ export class TasksService {
      * convenient: testing now runs regardless of which kind was guessed.
      */
     if (dto.kind === undefined) {
-      kind = await this.taskKindClassifier.classify(dto.prompt, projectId);
+      kind = await this.taskKindClassifier.classify(
+        dto.prompt,
+        projectId,
+        project.localProviderOnly,
+      );
     }
 
     /**

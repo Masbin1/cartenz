@@ -592,7 +592,22 @@ export class AgentWorkflow {
       `${fields.output.count ?? 0} field(s) read from ${target} on the live instance.`,
     );
 
-    return this.tasks.transition(snapshot.taskId, 'analyzing', 'planning');
+    /**
+     * A chat task goes straight to the conversational loop, exactly as it does
+     * on every other mode (`analyze` above). Sending it through planning cost a
+     * full structured plan - the largest single call a task makes, around 30k
+     * input tokens with the conversation attached - and then an approval of a
+     * "plan" for what was a question; the chat loop answered afterwards from
+     * scratch anyway, without the plan. ADR-088's promise for `chat` on this
+     * mode is "run immediately; a write tool still stops for approval inline",
+     * and `implementChat` already keeps the second half: the Odoo write tools
+     * suspend the task for `chat_edit` through `callTool`.
+     */
+    return this.tasks.transition(
+      snapshot.taskId,
+      'analyzing',
+      snapshot.kind === 'chat' ? 'implementing' : 'planning',
+    );
   }
 
   /**
@@ -767,6 +782,28 @@ export class AgentWorkflow {
       await this.narrate(snapshot, `The agent stopped early: ${outcome.haltReason}.`);
     }
 
+    /**
+     * An approved read-only plan (an investigation, "why is August's carry
+     * forward 0?") answers; it was never going to change the instance. The
+     * answer is the deliverable, kept on the task and settled through
+     * `testing` like a repository plan that named no file. Only `true` counts:
+     * a plan from before the field existed keeps the strict rule below.
+     */
+    if (applied.length === 0 && snapshot.plan?.readOnly === true) {
+      const answer = outcome.summary.trim();
+      if (answer.length === 0) {
+        return this.tasks.transition(snapshot.taskId, 'implementing', 'failed', {
+          failureReason: outcome.haltReason
+            ? `The agent produced no answer: ${outcome.haltReason}.`
+            : 'The agent reported completion but produced no answer.',
+        });
+      }
+      await this.tasks.saveAnswer(snapshot.taskId, answer);
+      return this.tasks.transition(snapshot.taskId, 'implementing', 'testing', {
+        message: 'Answered. The approved plan only reads the instance, so nothing was changed.',
+      });
+    }
+
     if (applied.length === 0) {
       // The tool log, not the model's account of itself. A summary claiming a
       // field was created is contradicted by the absence of an id.
@@ -828,6 +865,14 @@ export class AgentWorkflow {
    * permissions made that call, not this task.
    */
   private async validateOdooOnline(snapshot: TaskExecutionSnapshot): Promise<boolean> {
+    // Nothing was built, so there is nothing to verify, and a verification
+    // pass is a second full tool loop - all cost, no information.
+    if (snapshot.plan?.readOnly === true) {
+      return this.tasks.transition(snapshot.taskId, 'testing', 'completed', {
+        message: 'Answered from the instance; nothing was changed.',
+      });
+    }
+
     const verification = await this.verifyOdooOnline(snapshot);
 
     await this.tasks.saveTestResults(snapshot.taskId, {

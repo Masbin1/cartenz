@@ -32,19 +32,33 @@ export class TaskKindClassifier {
 
   constructor(private readonly providers: ModelProviderResolver) {}
 
-  async classify(prompt: string, projectId: string): Promise<'chat' | 'change'> {
+  async classify(
+    prompt: string,
+    projectId: string,
+    localProviderOnly = false,
+  ): Promise<'chat' | 'change'> {
     try {
       // `fast: true` - this is one word of output standing in for a toggle the
       // person didn't click, not a step worth the main chain's slowest, most
       // capable member.
-      const provider = await this.providers.forProject(projectId, { fast: true });
+      // ADR-055: a local-only project's request text does not leave the host,
+      // not even to be classified.
+      const provider = await this.providers.forProject(projectId, {
+        fast: true,
+        ...(localProviderOnly ? { localOnly: true } : {}),
+      });
 
       const result = await provider.generateStructured({
         system: CLASSIFIER_SYSTEM,
         parts: [{ label: 'Request', content: prompt }],
         schema: CLASSIFIER_SCHEMA,
         schemaName: 'TaskKindClassification',
-        maxTokens: 20,
+        // Room for `{"kind": "change"}` with the whitespace or a fence some
+        // models add. 20 cut the object off mid-word on the opus member
+        // ("OUT 20" in the gateway log): the gateway then fell through to
+        // the next model and the SDK retried, so one classification cost up
+        // to four requests. 64 is still a fraction of a cent.
+        maxTokens: 64,
       });
 
       return result.value.kind;

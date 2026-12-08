@@ -430,6 +430,21 @@ export class AiSdkModelProvider implements ModelProvider {
         ...input,
         tools,
         stopWhen: stepCountIs(request.maxSteps),
+        /**
+         * The last permitted step is answered without tools. Otherwise a loop
+         * that is still exploring when the budget runs out ends on a tool call,
+         * says nothing, and the whole run - every token of it - is reported as
+         * "produced no answer". Withholding the tools on that one step makes the
+         * model write up what it found, which is what a person wanted from a run
+         * that read 29 things. Only when there is more than one step: a
+         * single-step budget is a request for exactly one tool-capable turn.
+         */
+        ...(request.maxSteps > 1
+          ? {
+              prepareStep: ({ stepNumber }: { stepNumber: number }) =>
+                stepNumber >= request.maxSteps - 1 ? { toolChoice: 'none' as const } : undefined,
+            }
+          : {}),
         temperature: this.config.ai.temperature,
         maxOutputTokens: request.maxTokens ?? this.config.ai.maxOutputTokens,
         abortSignal: AbortSignal.timeout(this.config.ai.requestTimeoutMs),
@@ -479,11 +494,21 @@ export class AiSdkModelProvider implements ModelProvider {
         );
       }
 
+      /**
+       * `totalUsage`, not `usage`: in AI SDK 6 `usage` is the LAST step's alone.
+       * A tool loop re-sends the whole conversation on every step, so the last
+       * step was a small fraction of what the run cost - a 12-step task was
+       * recorded at about a tenth of the tokens the gateway billed, and the
+       * numbers this platform reports about its own spending were the ones a
+       * person would use to decide whether a change saved anything.
+       */
+      const usage = (result as { totalUsage?: typeof result.usage }).totalUsage ?? result.usage;
+
       return {
         value: { summary: result.text ?? '', toolCalls, haltReason },
         usage: {
-          inputTokens: result.usage?.inputTokens ?? 0,
-          outputTokens: result.usage?.outputTokens ?? 0,
+          inputTokens: usage?.inputTokens ?? 0,
+          outputTokens: usage?.outputTokens ?? 0,
           durationMs: Date.now() - startedAt,
         },
         boundaryFindings: [],
