@@ -25,6 +25,9 @@ import type {
   PendingApprovalSummary,
   ProjectAccessMember,
   BackupSummary,
+  DeployWebhook,
+  EstateOverview,
+  ProjectLog,
   BrowserInput,
   BrowserSessionState,
   CheckoutStatus,
@@ -882,6 +885,23 @@ export const api = {
         { method: 'POST' },
       ),
 
+    /** The tail of the instance's Odoo log (ADR-096 §7); at most 2,000 lines. */
+    logs: (projectId: string, lines = 500) =>
+      request<ProjectLog>(`/projects/${projectId}/logs?lines=${lines}`),
+
+    /**
+     * The GitHub deploy webhook (ADR-096 §9). `enableDeployWebhook` creates or
+     * rotates it and is the only call that ever returns the secret.
+     */
+    deployWebhook: (projectId: string) =>
+      request<DeployWebhook>(`/projects/${projectId}/deploy-webhook`),
+
+    enableDeployWebhook: (projectId: string) =>
+      request<DeployWebhook>(`/projects/${projectId}/deploy-webhook`, { method: 'POST' }),
+
+    disableDeployWebhook: (projectId: string) =>
+      request<DeployWebhook>(`/projects/${projectId}/deploy-webhook`, { method: 'DELETE' }),
+
     /**
      * What is actually installed in the project's own provisioned instance
      * (ADR-056). Read fresh on every call — no cache — so a list fetched right
@@ -1212,6 +1232,11 @@ export const api = {
       request<NotificationPreferences>('/notifications/preferences', { method: 'PUT', body }),
 
     test: () => request<{ sent: number }>('/notifications/test', { method: 'POST' }),
+  },
+
+  /** The administrators' view of the provisioned estate (ADR-096 §6). */
+  estate: {
+    overview: () => request<EstateOverview>('/estate'),
   },
 
   health: {

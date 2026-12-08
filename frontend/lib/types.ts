@@ -288,6 +288,72 @@ export interface BackupSummary {
   completedAt: string | null;
 }
 
+/** The tail of a provisioned project's Odoo log (ADR-096 §7). */
+export interface ProjectLog {
+  available: boolean;
+  reason: string | null;
+  lines: string[];
+  sizeBytes: number | null;
+  modifiedAt: string | null;
+  truncated: boolean;
+}
+
+/** A project's GitHub deploy webhook (ADR-096 §9). `secret` only on enable/rotate. */
+export interface DeployWebhook {
+  enabled: boolean;
+  url: string | null;
+  lastAt: string | null;
+  lastResult: string | null;
+  secret?: string;
+}
+
+/** One provisioned instance on the estate page (ADR-096 §6). */
+export interface EstateInstance {
+  unit: string;
+  name: string;
+  running: boolean;
+  memoryCurrentMb: number;
+  memoryMaxMb: number | null;
+  cpuPercent: number | null;
+  oomKills: number;
+  project: { id: string; name: string } | null;
+}
+
+export interface EstateAlert {
+  id: string;
+  unit: string;
+  kind: string;
+  severity: 'warn' | 'fail';
+  message: string;
+  openedAt: string;
+  lastSeenAt: string;
+  resolvedAt: string | null;
+  notifiedAt: string | null;
+}
+
+export interface EstateBackupRun {
+  finished_at: string;
+  status: string;
+  ok: number;
+  failed: number;
+  failed_projects?: string[];
+  note?: string;
+}
+
+/** `GET /estate`: the administrators' view of the host (ADR-096 §6, §13). */
+export interface EstateOverview {
+  host: {
+    budgetMb: number;
+    committedMb: number;
+    nextInstanceMb: number;
+    roomForAnother: boolean;
+    disk: { totalBytes: number; freeBytes: number; usedPercent: number } | null;
+  };
+  instances: EstateInstance[];
+  lastBackup: EstateBackupRun | null;
+  alerts: EstateAlert[];
+}
+
 /**
  * A provisioned Odoo instance's own connection details (ADR-039, ADR-040).
  * `hasMasterPassword` tells the portal whether a reveal call would return

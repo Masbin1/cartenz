@@ -10,6 +10,7 @@ import {
   LayoutGrid,
   LogOut,
   Menu,
+  Server,
   Settings,
   UserRound,
   Users,
@@ -44,6 +45,13 @@ const ADMINISTRATION: NavItem[] = [
   { href: '/users', label: 'Users', icon: Users },
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
+
+/**
+ * Administrator-only places (ADR-096 §13). The estate page lists every client
+ * instance on the host, so a member is not shown the link; the API refuses
+ * them regardless.
+ */
+const ADMIN_ONLY: NavItem[] = [{ href: '/estate', label: 'Estate', icon: Server }];
 
 /**
  * The application frame: a quiet sidebar with identity, navigation and the
@@ -123,6 +131,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 }
 
 function Sidebar({ pathname }: { pathname: string }) {
+  const { user } = useAuth();
+  const administration = user?.isAdmin ? [...ADMINISTRATION, ...ADMIN_ONLY] : ADMINISTRATION;
   return (
     <div className="flex h-full w-full flex-col px-3 py-5">
       <Link href="/dashboard" className="mb-8 flex items-center gap-2.5 px-3">
@@ -136,7 +146,7 @@ function Sidebar({ pathname }: { pathname: string }) {
       <nav aria-label="Primary" className="flex flex-1 flex-col">
         <NavGroup items={PRIMARY} pathname={pathname} />
         <div className="mx-3 my-4 border-t border-surface-border" />
-        <NavGroup items={ADMINISTRATION} pathname={pathname} />
+        <NavGroup items={administration} pathname={pathname} />
       </nav>
 
       <ThemeSwitcher className="mx-3 mb-3" />

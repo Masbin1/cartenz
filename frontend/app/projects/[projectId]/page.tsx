@@ -40,6 +40,7 @@ import type {
 import { RestoredInstancePanel } from '@/components/projects/restored-instance-panel';
 import { ConnectedInstancePanel } from '@/components/projects/connected-instance-panel';
 import { OdooShSetupPanel } from '@/components/projects/odoo-sh-setup-panel';
+import { DeployWebhookPanel, InstanceLogsPanel } from '@/components/projects/instance-estate-panels';
 import { odooShSignupOf } from '@/lib/odoo-sh';
 
 /**
@@ -1436,6 +1437,12 @@ function InstanceOperations({
 
         <BackupsPanel projectId={projectId} provisioned={provisioned} />
         <ModulesPanel projectId={projectId} provisioned={provisioned} />
+        {provisioned ? (
+          <>
+            <InstanceLogsPanel projectId={projectId} />
+            <DeployWebhookPanel projectId={projectId} canManage={isAdmin} />
+          </>
+        ) : null}
 
         {provisioning.hasMasterPassword ? (
           <OperationRow

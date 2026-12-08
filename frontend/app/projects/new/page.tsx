@@ -1407,7 +1407,7 @@ function CreateWithAiForm({ region, isAdmin }: { region: UserRegion; isAdmin: bo
         size="small"
         divided
         title="Where it runs"
-        description="On this server, Cartenz provisions and runs the instance. On Odoo Online or Odoo.sh, the instance is created there and Cartenz connects it once it exists."
+        description="On-premise (private cloud): Cartenz provisions and runs the instance on LinkedERP's server. On Odoo Online or Odoo.sh, the instance is created there and Cartenz connects it once it exists."
       >
         <fieldset>
           <legend className="sr-only">Where the project runs</legend>
@@ -1418,8 +1418,8 @@ function CreateWithAiForm({ region, isAdmin }: { region: UserRegion; isAdmin: bo
               checked={hosting === 'on_host'}
               onChange={() => setHosting('on_host')}
               icon={Server}
-              title="On this server"
-              description="A new Odoo instance Cartenz creates and runs here, with a repository the agent can write to."
+              title="On-premise (private cloud)"
+              description="A dedicated Odoo instance Cartenz creates and runs on LinkedERP's server, with its own memory and CPU limits and a repository the agent can write to."
             />
             <ChoiceTile
               name="hosting"
