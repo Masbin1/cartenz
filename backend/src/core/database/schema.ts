@@ -326,6 +326,13 @@ export const projects = pgTable(
      */
     dbSetupPlan: jsonb('db_setup_plan').$type<Record<string, unknown>[]>(),
     /**
+     * GitHub deploy webhook (ADR-096 §9): the sealed signing secret's reference,
+     * null when the project has no webhook, and the last delivery's outcome.
+     */
+    deployWebhookSecretRef: text('deploy_webhook_secret_ref'),
+    deployWebhookLastAt: timestamp('deploy_webhook_last_at', { withTimezone: true }),
+    deployWebhookLastResult: text('deploy_webhook_last_result'),
+    /**
      * ADR-073 §5: outcome of applying `dbSetupPlan`. Separate from
      * `provisioningStatus` on purpose — a setup failure never fails the
      * project. 'partial' is a real, expected state (some entries applied,

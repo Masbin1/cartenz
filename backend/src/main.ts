@@ -24,6 +24,10 @@ async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     // Nest's own logger, at a level that shows lifecycle without being noisy.
     logger: ['error', 'warn', 'log'],
+    // Keeps the unparsed request body beside the parsed one (`req.rawBody`).
+    // The GitHub deploy webhook (ADR-096 §9) verifies its HMAC over the exact
+    // bytes GitHub sent; a re-serialised JSON body would never match.
+    rawBody: true,
   });
 
   const config = app.get<AppConfig>(APP_CONFIG);

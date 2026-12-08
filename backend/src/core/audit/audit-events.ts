@@ -90,6 +90,10 @@ export const AUDIT_EVENTS = {
    * show what is actually live rather than only that something was.
    */
   PROJECT_RESTARTED: 'project.restarted',
+  /** A project's GitHub deploy webhook was created, rotated or removed (ADR-096 §9). */
+  PROJECT_DEPLOY_WEBHOOK_CONFIGURED: 'project.deploy_webhook_configured',
+  /** A signed push delivery queued a deploy of a staging/development branch (ADR-096 §9). */
+  PROJECT_DEPLOY_WEBHOOK_TRIGGERED: 'project.deploy_webhook_triggered',
   /**
    * ...and it could not be. Separate from the success because this leaves an
    * instance that was stopped and rolled back to the commit it was serving

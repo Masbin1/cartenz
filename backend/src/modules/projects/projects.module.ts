@@ -12,6 +12,11 @@ import { ProjectBackupService } from './project-backup.service';
 import { ProjectBackupController } from './project-backup.controller';
 import { ProjectLogsService } from './project-logs.service';
 import { ProjectLogsController } from './project-logs.controller';
+import { DeployWebhookService } from './deploy-webhook.service';
+import {
+  DeployWebhookController,
+  GitHubWebhookReceiverController,
+} from './deploy-webhook.controller';
 import { ProjectTeardownService } from './project-teardown.service';
 import { ProjectModulesService } from './project-modules.service';
 import { ProjectDbSetupService } from './project-db-setup.service';
@@ -42,6 +47,8 @@ import { ProjectsService } from './projects.service';
     ProjectPreviewController,
     ProjectBackupController,
     ProjectLogsController,
+    DeployWebhookController,
+    GitHubWebhookReceiverController,
     ProjectModulesController,
     ProjectCheckoutController,
     ProjectRestoreController,
@@ -57,6 +64,7 @@ import { ProjectsService } from './projects.service';
     ProjectPreviewService,
     ProjectBackupService,
     ProjectLogsService,
+    DeployWebhookService,
     ProjectTeardownService,
     ProjectModulesService,
     ProjectDbSetupService,
