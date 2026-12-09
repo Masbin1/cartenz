@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { and, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
-import { access, readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseService } from '../../core/database/database.service';
 import { estateAlerts, instanceMetrics, users } from '../../core/database/schema';
@@ -100,14 +100,19 @@ export class EstateMonitorService {
       const disk = await this.capacity.disk('/');
       conditions.push(...evaluateDisk(disk?.usedPercent ?? null));
 
-      const [summary, timerInstalled] = await Promise.all([
+      const [summary, timerStat] = await Promise.all([
         readFile(BACKUP_RUNS_LOG, 'utf8').catch(() => null),
-        access(BACKUP_TIMER_UNIT).then(
-          () => true,
-          () => false,
-        ),
+        stat(BACKUP_TIMER_UNIT).catch(() => null),
       ]);
-      conditions.push(...evaluateBackup(parseLastBackupRun(summary), now, timerInstalled));
+      conditions.push(
+        ...evaluateBackup(
+          parseLastBackupRun(summary),
+          now,
+          timerStat !== null,
+          undefined,
+          timerStat?.mtime ?? null,
+        ),
+      );
 
       const opened = await this.reconcile(conditions, now);
       if (opened.length > 0) await this.notify(opened);

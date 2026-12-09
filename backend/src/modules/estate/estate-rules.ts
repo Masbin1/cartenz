@@ -214,8 +214,20 @@ export function evaluateBackup(
   now: Date,
   timerInstalled: boolean,
   thresholds: MonitorThresholds = DEFAULT_THRESHOLDS,
+  /**
+   * When the timer unit was installed (its file's mtime). With no run on
+   * record yet, "missed" counts from here: a timer installed at 09:18 has not
+   * missed a 01:30 run, and reporting it did emailed every administrator a
+   * failure on the morning the backups were switched on.
+   */
+  timerInstalledAt: Date | null = null,
 ): Condition[] {
   if (!timerInstalled) return [];
+
+  if (!lastRun && timerInstalledAt) {
+    const sinceInstall = (now.getTime() - timerInstalledAt.getTime()) / 3_600_000;
+    if (sinceInstall <= thresholds.backupMaxAgeHours) return [];
+  }
 
   if (lastRun && lastRun.status !== 'ok') {
     const detail =

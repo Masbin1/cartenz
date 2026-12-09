@@ -126,6 +126,16 @@ describe('backup conditions', () => {
     expect(evaluateBackup(null, now, true).map((c) => c.kind)).toEqual(['backup_missed']);
   });
 
+  it('does not call a freshly installed timer missed before its first run was due', () => {
+    const installedThisMorning = new Date(now.getTime() - 2 * 3_600_000);
+    const installedLongAgo = new Date(now.getTime() - 30 * 3_600_000);
+
+    expect(evaluateBackup(null, now, true, undefined, installedThisMorning)).toEqual([]);
+    expect(
+      evaluateBackup(null, now, true, undefined, installedLongAgo).map((c) => c.kind),
+    ).toEqual(['backup_missed']);
+  });
+
   it('reads the last complete line and skips a torn one', () => {
     const content = `${JSON.stringify(ok)}\n{"finished_at":"2026-12-09T0`;
     expect(parseLastBackupRun(content)?.finished_at).toBe(ok.finished_at);

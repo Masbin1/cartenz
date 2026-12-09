@@ -138,22 +138,26 @@ RSYSLOG_ROTATE=/etc/logrotate.d/rsyslog
 if grep -qE '^[[:space:]]*maxsize[[:space:]]+500M' "$RSYSLOG_ROTATE" 2>/dev/null; then
     skip "rsyslog rotation already capped"
 else
-    run cp -a "$RSYSLOG_ROTATE" "/root/logrotate-rsyslog.bak-$(date +%Y%m%d-%H%M%S)"
-    # Only the first block (the one listing /var/log/syslog) is changed.
+    RSYSLOG_BACKUP="/root/logrotate-rsyslog.bak-$(date +%Y%m%d-%H%M%S)"
     if [[ "$DRY_RUN" == "1" ]]; then
         printf '   would: in %s first block: weekly -> daily, add maxsize 500M\n' "$RSYSLOG_ROTATE"
     else
+        cp -a "$RSYSLOG_ROTATE" "$RSYSLOG_BACKUP"
+        # Only the first block (the one listing /var/log/syslog) is changed.
+        # Edited in place and checked against the WHOLE configuration: checked
+        # on its own the file has no `su` directive (that lives in
+        # /etc/logrotate.conf), so logrotate refuses /var/log as group-writable
+        # and the edit was rejected although it is fine.
         awk 'BEGIN{done=0}
              /\{/ && !done {print; print "\tmaxsize 500M"; inblock=1; next}
              inblock && /^[[:space:]]*weekly[[:space:]]*$/ && !done {sub(/weekly/,"daily")}
              inblock && /\}/ && !done {done=1; inblock=0}
-             {print}' "$RSYSLOG_ROTATE" > "${RSYSLOG_ROTATE}.new"
-        if logrotate -d "${RSYSLOG_ROTATE}.new" >/dev/null 2>&1; then
-            mv "${RSYSLOG_ROTATE}.new" "$RSYSLOG_ROTATE"
-            ok "rsyslog: daily, maxsize 500M"
+             {print}' "$RSYSLOG_BACKUP" > "$RSYSLOG_ROTATE"
+        if logrotate -d /etc/logrotate.conf >/dev/null 2>&1; then
+            ok "rsyslog: daily, maxsize 500M (previous kept as ${RSYSLOG_BACKUP})"
         else
-            rm -f "${RSYSLOG_ROTATE}.new"
-            warn "the edited rsyslog rule failed logrotate -d; left unchanged"
+            cp -a "$RSYSLOG_BACKUP" "$RSYSLOG_ROTATE"
+            warn "logrotate -d /etc/logrotate.conf rejected the edit; ${RSYSLOG_ROTATE} restored"
         fi
     fi
 fi
