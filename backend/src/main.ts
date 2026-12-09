@@ -32,6 +32,15 @@ async function bootstrap(): Promise<void> {
 
   const config = app.get<AppConfig>(APP_CONFIG);
 
+  /**
+   * Express's default JSON limit is 100 KB, below a 100,000-character prompt
+   * once it is UTF-8 and JSON-escaped (TASK_PROMPT_MAX_CHARS). 2 MB carries the
+   * longest prompt with room to spare; uploads are multipart and unaffected.
+   * Registered before init, so Nest's default JSON parser is not added again,
+   * and the raw body the GitHub webhook verifies is still kept.
+   */
+  app.useBodyParser('json', { limit: '2mb' });
+
   app.setGlobalPrefix('api/v1');
 
   /**

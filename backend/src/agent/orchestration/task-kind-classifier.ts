@@ -50,7 +50,7 @@ export class TaskKindClassifier {
 
       const result = await provider.generateStructured({
         system: CLASSIFIER_SYSTEM,
-        parts: [{ label: 'Request', content: prompt }],
+        parts: [{ label: 'Request', content: classifierExcerpt(prompt) }],
         schema: CLASSIFIER_SCHEMA,
         schemaName: 'TaskKindClassification',
         // Room for `{"kind": "change"}` with the whitespace or a fence some
@@ -89,3 +89,21 @@ const CLASSIFIER_SYSTEM =
   'anything, in either kind of project. "chat": asks a question, asks for an explanation, or ' +
   'asks to look something up, with no change intended. Answer "change" whenever the request is ' +
   'ambiguous or you are not sure.';
+
+/**
+ * What the classifier reads of a prompt. Whether a request asks a question or
+ * a change is decided by how it starts and ends, not by the 80,000 characters
+ * of pasted log in between, and the classifier runs on every task: sending a
+ * whole long prompt to choose one word would cost more than the answer.
+ */
+export const CLASSIFIER_HEAD_CHARS = 6_000;
+export const CLASSIFIER_TAIL_CHARS = 2_000;
+
+export function classifierExcerpt(prompt: string): string {
+  if (prompt.length <= CLASSIFIER_HEAD_CHARS + CLASSIFIER_TAIL_CHARS) return prompt;
+  const omitted = prompt.length - CLASSIFIER_HEAD_CHARS - CLASSIFIER_TAIL_CHARS;
+  return (
+    `${prompt.slice(0, CLASSIFIER_HEAD_CHARS)}\n\n[… ${omitted} characters omitted …]\n\n` +
+    prompt.slice(-CLASSIFIER_TAIL_CHARS)
+  );
+}

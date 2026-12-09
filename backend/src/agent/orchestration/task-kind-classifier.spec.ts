@@ -99,3 +99,21 @@ describe('TaskKindClassifier', () => {
     expect(await new TaskKindClassifier(resolver).classify('Add a field', 'p1')).toBe('change');
   });
 });
+
+describe('classifierExcerpt', () => {
+  const { classifierExcerpt, CLASSIFIER_HEAD_CHARS, CLASSIFIER_TAIL_CHARS } =
+    jest.requireActual<typeof import('./task-kind-classifier')>('./task-kind-classifier');
+
+  it('passes an ordinary prompt through unchanged', () => {
+    expect(classifierExcerpt('Add a field to Product')).toBe('Add a field to Product');
+  });
+
+  it('keeps the start and the end of a very long prompt', () => {
+    const prompt = `START ${'x'.repeat(90_000)} END`;
+    const excerpt = classifierExcerpt(prompt);
+    expect(excerpt.startsWith('START ')).toBe(true);
+    expect(excerpt.endsWith(' END')).toBe(true);
+    expect(excerpt.length).toBeLessThan(CLASSIFIER_HEAD_CHARS + CLASSIFIER_TAIL_CHARS + 100);
+    expect(excerpt).toMatch(/characters omitted/);
+  });
+});

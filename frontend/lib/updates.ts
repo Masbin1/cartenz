@@ -37,6 +37,22 @@ export interface UpdateEntry {
 
 export const UPDATES: readonly UpdateEntry[] = [
   {
+    id: '2026-12-09-longer-prompts',
+    date: '2026-12-09',
+    title: 'Longer prompts',
+    summary: 'A message to the agent can now be up to 100,000 characters, up from 32,000.',
+    items: [
+      {
+        kind: 'improved',
+        title: 'Up to 100,000 characters per message',
+        detail:
+          'Paste a whole specification or a long error log straight into the message box. For anything longer, ' +
+          'attach it as a document (up to 10 MB) instead.',
+        audience: 'everyone',
+      },
+    ],
+  },
+  {
     id: '2026-12-09-superuser',
     date: '2026-12-09',
     title: 'Superuser role',

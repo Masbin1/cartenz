@@ -13,11 +13,24 @@ import { Transform } from 'class-transformer';
 import { AGENT_TASK_KINDS } from '../../../core/enums';
 import { MAX_ATTACHED_DOCUMENTS } from '../../documents/document-extraction';
 
+/**
+ * The longest prompt a task accepts. Raised from 32,000 because people paste
+ * whole specifications and long error output into the composer. About 25k
+ * tokens: it fits the models in use with room left for the conversation,
+ * tools and answer. Longer material belongs in an attached document, which
+ * takes up to 10 MiB. The JSON body limit in `main.ts` is sized to carry it.
+ */
+export const TASK_PROMPT_MAX_CHARS = 100_000;
+
 export class CreateTaskDto {
   @IsString()
   @IsNotEmpty({ message: 'A prompt is required' })
   @MinLength(10, { message: 'Describe the change in at least 10 characters' })
-  @MaxLength(32000)
+  @MaxLength(TASK_PROMPT_MAX_CHARS, {
+    message:
+      `A prompt can be at most ${TASK_PROMPT_MAX_CHARS.toLocaleString('en-GB')} characters. ` +
+      'Attach longer material as a document instead.',
+  })
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   prompt!: string;
 
