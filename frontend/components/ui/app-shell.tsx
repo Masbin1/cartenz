@@ -11,6 +11,7 @@ import {
   LogOut,
   Menu,
   Server,
+  Sparkles,
   Settings,
   UserRound,
   Users,
@@ -23,6 +24,7 @@ import { CartenzMark } from '@/components/ui/cartenz-mark';
 import { ActionMenu } from '@/components/ui/action-menu';
 import { ThemeSwitcher } from '@/components/ui/theme-switcher';
 import { PushOptIn } from '@/components/ui/push-opt-in';
+import { UPDATES, UPDATES_SEEN_KEY, hasUnseenUpdate, visibleUpdates } from '@/lib/updates';
 
 interface NavItem {
   href: string;
@@ -40,6 +42,9 @@ const PRIMARY: NavItem[] = [
   { href: '/projects', label: 'Projects', icon: FolderGit2 },
   { href: '/ai-office', label: 'AI Office', icon: Activity },
 ];
+
+/** Below the administration group, for everyone: the changelog (What's new). */
+const UPDATES_ITEM: NavItem = { href: '/updates', label: "What's new", icon: Sparkles };
 
 const ADMINISTRATION: NavItem[] = [
   { href: '/users', label: 'Users', icon: Users },
@@ -133,6 +138,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 function Sidebar({ pathname }: { pathname: string }) {
   const { user } = useAuth();
   const administration = user?.isAdmin ? [...ADMINISTRATION, ...ADMIN_ONLY] : ADMINISTRATION;
+  const unseen = useUnseenUpdates(user?.isAdmin === true, Boolean(user));
   return (
     <div className="flex h-full w-full flex-col px-3 py-5">
       <Link href="/dashboard" className="mb-8 flex items-center gap-2.5 px-3">
@@ -147,6 +153,8 @@ function Sidebar({ pathname }: { pathname: string }) {
         <NavGroup items={PRIMARY} pathname={pathname} />
         <div className="mx-3 my-4 border-t border-surface-border" />
         <NavGroup items={administration} pathname={pathname} />
+        <div className="mx-3 my-4 border-t border-surface-border" />
+        <NavGroup items={[UPDATES_ITEM]} pathname={pathname} dotted={unseen ? UPDATES_ITEM.href : null} />
       </nav>
 
       <ThemeSwitcher className="mx-3 mb-3" />
@@ -155,7 +163,45 @@ function Sidebar({ pathname }: { pathname: string }) {
   );
 }
 
-function NavGroup({ items, pathname }: { items: NavItem[]; pathname: string }) {
+/**
+ * True while the newest update this person can see has not been opened on
+ * this browser. Stored locally: a "seen" marker is not worth a database
+ * column, and a second browser showing the dot once is harmless.
+ */
+function useUnseenUpdates(isAdmin: boolean, signedIn: boolean): boolean {
+  const [unseen, setUnseen] = useState(false);
+  useEffect(() => {
+    if (!signedIn) return;
+    const check = () => {
+      let lastSeen: string | null = null;
+      try {
+        lastSeen = window.localStorage.getItem(UPDATES_SEEN_KEY);
+      } catch {
+        lastSeen = null;
+      }
+      setUnseen(hasUnseenUpdate(visibleUpdates(UPDATES, isAdmin), lastSeen));
+    };
+    check();
+    window.addEventListener('cartenz:updates-seen', check);
+    window.addEventListener('storage', check);
+    return () => {
+      window.removeEventListener('cartenz:updates-seen', check);
+      window.removeEventListener('storage', check);
+    };
+  }, [isAdmin, signedIn]);
+  return unseen;
+}
+
+function NavGroup({
+  items,
+  pathname,
+  dotted = null,
+}: {
+  items: NavItem[];
+  pathname: string;
+  /** The href that carries an "unread" dot, if any. */
+  dotted?: string | null;
+}) {
   return (
     <ul className="space-y-0.5">
       {items.map(({ href, label, icon: Icon }) => {
@@ -177,6 +223,9 @@ function NavGroup({ items, pathname }: { items: NavItem[]; pathname: string }) {
                 aria-hidden="true"
               />
               {label}
+              {dotted === href ? (
+                <span className="ml-auto h-2 w-2 rounded-full bg-accent" aria-label="New updates" />
+              ) : null}
             </Link>
           </li>
         );
