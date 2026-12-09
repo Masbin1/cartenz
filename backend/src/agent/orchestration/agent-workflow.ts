@@ -807,6 +807,16 @@ export class AgentWorkflow {
     if (applied.length === 0) {
       // The tool log, not the model's account of itself. A summary claiming a
       // field was created is contradicted by the absence of an id.
+      //
+      // The summary is still kept as the task's answer: a run that stopped
+      // short (task_986962 computed every value, then stopped to ask for a
+      // confirmation it could never receive) has done reading and calculation
+      // the person needs in order to re-prompt. The settlement report uses the
+      // stored answer as its body, so it reaches the thread with the failure.
+      const partial = outcome.summary.trim();
+      if (partial.length > 0) {
+        await this.tasks.saveAnswer(snapshot.taskId, partial);
+      }
       return this.tasks.transition(snapshot.taskId, 'implementing', 'failed', {
         failureReason:
           outcome.haltReason
