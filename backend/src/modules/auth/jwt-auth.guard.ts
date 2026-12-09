@@ -57,6 +57,7 @@ export class JwtAuthGuard implements CanActivate {
         name: users.name,
         region: users.region,
         isAdmin: users.isAdmin,
+        isSuperuser: users.isSuperuser,
         isActive: users.isActive,
       })
       .from(users)
@@ -73,6 +74,7 @@ export class JwtAuthGuard implements CanActivate {
       name: user.name,
       region: user.region as UserRegion,
       isAdmin: user.isAdmin,
+      isSuperuser: user.isSuperuser,
     };
     return true;
   }

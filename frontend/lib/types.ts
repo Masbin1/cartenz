@@ -69,6 +69,8 @@ export interface AuthUser {
   name: string;
   region: UserRegion;
   isAdmin: boolean;
+  /** The operator of record; receives the estate alerts. Present on `/users/me`. */
+  isSuperuser?: boolean;
 }
 
 export interface AuthTokens {
@@ -88,6 +90,7 @@ export interface UserRow {
   name: string;
   region: UserRegion;
   isAdmin: boolean;
+  isSuperuser: boolean;
   isActive: boolean;
   lastLoginAt: string | null;
   createdAt: string;

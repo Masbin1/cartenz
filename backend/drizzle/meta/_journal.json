@@ -253,6 +253,13 @@
       "when": 1789992003016,
       "tag": "0035_deploy_webhook",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1789992004016,
+      "tag": "0036_superuser",
+      "breakpoints": true
     }
   ]
 }

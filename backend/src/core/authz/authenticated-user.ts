@@ -23,6 +23,11 @@ export interface AuthenticatedUser {
    * buy nothing, the same reasoning the region carries.
    */
   readonly isAdmin: boolean;
+  /**
+   * The operator of record. Optional so the many test fixtures and any caller
+   * that builds a user by hand keep compiling; absent reads as false.
+   */
+  readonly isSuperuser?: boolean;
 }
 
 /** Claims carried by an access token. Kept minimal: no roles, no permissions. */

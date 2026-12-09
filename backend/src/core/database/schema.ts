@@ -83,6 +83,12 @@ export const users = pgTable(
      * may grant access or approve an agent action.
      */
     isAdmin: boolean('is_admin').notNull().default(false),
+    /**
+     * The operator of record (ADR-096 follow-up): always also an admin (a
+     * check constraint holds it). Receives the estate monitor's alert email;
+     * only a superuser may grant or remove the flag.
+     */
+    isSuperuser: boolean('is_superuser').notNull().default(false),
     isActive: boolean('is_active').notNull().default(true),
     lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
     /**

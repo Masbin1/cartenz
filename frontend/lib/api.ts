@@ -390,7 +390,13 @@ export const api = {
       request<InvitationLink>(`/users/${userId}/link`, { method: 'POST', body: { purpose } }),
     update: (
       userId: string,
-      body: { region?: UserRegion; isAdmin?: boolean; isActive?: boolean; name?: string },
+      body: {
+        region?: UserRegion;
+        isAdmin?: boolean;
+        isActive?: boolean;
+        isSuperuser?: boolean;
+        name?: string;
+      },
     ) => request<UserRow>(`/users/${userId}`, { method: 'PATCH', body }),
     remove: (userId: string) => request<{ deleted: true }>(`/users/${userId}`, { method: 'DELETE' }),
 

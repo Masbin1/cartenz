@@ -4,8 +4,10 @@ import {
   ConflictException,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
+  HttpException,
   HttpStatus,
   NotFoundException,
   Param,
@@ -59,6 +61,11 @@ class UpdateUserDto {
   @IsBoolean()
   isActive?: boolean;
 
+  /** Only a superuser may send this field at all (ADR-096 follow-up). */
+  @IsOptional()
+  @IsBoolean()
+  isSuperuser?: boolean;
+
   @IsOptional()
   @IsString()
   @IsNotEmpty({ message: 'A name is required' })
@@ -86,6 +93,72 @@ class CreateUserDto {
   @IsOptional()
   @IsBoolean()
   isAdmin?: boolean;
+}
+
+/**
+ * What a PATCH does to the superuser flag (ADR-096 follow-up). Pure, so the
+ * rules are tested without a database.
+ *
+ * - Only a superuser may set or clear the flag, on anyone.
+ * - A superuser is always an admin: granting it to a non-admin (who is not
+ *   being made admin in the same request) is refused, and demoting a
+ *   superuser from admin clears the flag in the same write, so the check
+ *   constraint never fires.
+ * - `removes` is true when the target stops being an active superuser by any
+ *   route (flag cleared, demoted, deactivated), so the caller can refuse to
+ *   remove the last one.
+ */
+export function decideSuperuserChange(
+  actor: { isSuperuser?: boolean },
+  target: { isAdmin: boolean; isSuperuser: boolean; isActive: boolean },
+  dto: { isSuperuser?: boolean; isAdmin?: boolean; isActive?: boolean },
+): { next?: boolean; removes: boolean; refusal?: { status: 403 | 400; message: string } } {
+  const actorIsSuperuser = actor.isSuperuser === true;
+
+  if (dto.isSuperuser !== undefined && dto.isSuperuser !== target.isSuperuser && !actorIsSuperuser) {
+    return {
+      removes: false,
+      refusal: { status: 403, message: 'Only a superuser can grant or remove the superuser role.' },
+    };
+  }
+
+  // Demoting or deactivating a superuser is a superuser's decision too.
+  const touchesSuperuser =
+    target.isSuperuser && (dto.isAdmin === false || dto.isActive === false);
+  if (touchesSuperuser && !actorIsSuperuser) {
+    return {
+      removes: false,
+      refusal: { status: 403, message: 'Only a superuser can demote or deactivate a superuser.' },
+    };
+  }
+
+  const adminAfter = dto.isAdmin ?? target.isAdmin;
+  let next = dto.isSuperuser;
+  if (next === true && !adminAfter) {
+    return {
+      removes: false,
+      refusal: { status: 400, message: 'A superuser must also be an administrator.' },
+    };
+  }
+  if (!adminAfter && target.isSuperuser) next = false;
+
+  const superuserAfter = next ?? target.isSuperuser;
+  const activeAfter = dto.isActive ?? target.isActive;
+  const removes = target.isSuperuser && target.isActive && !(superuserAfter && activeAfter);
+
+  return { ...(next === undefined || next === target.isSuperuser ? {} : { next }), removes };
+}
+
+/** Maps a refusal from decideSuperuserChange to the HTTP exception it names. */
+class ForbiddenOrBadRequest extends HttpException {
+  constructor(refusal: { status: 403 | 400; message: string }) {
+    super(
+      refusal.status === 403
+        ? new ForbiddenException(refusal.message).getResponse()
+        : new BadRequestException(refusal.message).getResponse(),
+      refusal.status,
+    );
+  }
 }
 
 /**
@@ -119,6 +192,7 @@ export class MeController {
       name: user.name,
       region: user.region,
       isAdmin: user.isAdmin,
+      isSuperuser: user.isSuperuser === true,
     };
   }
 
@@ -131,6 +205,7 @@ export class MeController {
         name: users.name,
         region: users.region,
         isAdmin: users.isAdmin,
+        isSuperuser: users.isSuperuser,
         isActive: users.isActive,
         lastLoginAt: users.lastLoginAt,
         createdAt: users.createdAt,
@@ -234,10 +309,16 @@ export class MeController {
 
     const target = await this.assertAccountExists(userId);
 
+    const superuserChange = decideSuperuserChange(actor, target, dto);
+    if (superuserChange.refusal) throw new ForbiddenOrBadRequest(superuserChange.refusal);
+
     const removingAdmin = dto.isAdmin === false && target.isAdmin;
     const removingActive = dto.isActive === false && target.isActive;
     if (removingAdmin || removingActive) {
       await this.assertNotLastActiveAdmin(userId, target);
+    }
+    if (superuserChange.removes) {
+      await this.assertNotLastActiveSuperuser(userId, target);
     }
 
     await this.database.db
@@ -246,6 +327,7 @@ export class MeController {
         ...(dto.region === undefined ? {} : { region: dto.region }),
         ...(dto.isAdmin === undefined ? {} : { isAdmin: dto.isAdmin }),
         ...(dto.isActive === undefined ? {} : { isActive: dto.isActive }),
+        ...(superuserChange.next === undefined ? {} : { isSuperuser: superuserChange.next }),
         ...(dto.name === undefined ? {} : { name: dto.name }),
         updatedAt: new Date(),
       })
@@ -259,6 +341,7 @@ export class MeController {
         region: dto.region,
         isAdmin: dto.isAdmin,
         isActive: dto.isActive,
+        isSuperuser: superuserChange.next,
         name: dto.name,
       },
     });
@@ -270,6 +353,7 @@ export class MeController {
         name: users.name,
         region: users.region,
         isAdmin: users.isAdmin,
+        isSuperuser: users.isSuperuser,
         isActive: users.isActive,
         createdAt: users.createdAt,
       })
@@ -320,6 +404,12 @@ export class MeController {
 
     const target = await this.assertAccountExists(userId);
     await this.assertNotLastActiveAdmin(userId, target);
+    if (target.isSuperuser) {
+      if (actor.isSuperuser !== true) {
+        throw new ForbiddenException('Only a superuser can delete a superuser account.');
+      }
+      await this.assertNotLastActiveSuperuser(userId, target);
+    }
 
     await this.database.db.delete(users).where(eq(users.id, userId));
 
@@ -339,6 +429,7 @@ export class MeController {
         id: users.id,
         email: users.email,
         isAdmin: users.isAdmin,
+        isSuperuser: users.isSuperuser,
         isActive: users.isActive,
       })
       .from(users)
@@ -371,6 +462,32 @@ export class MeController {
     if (total === 0) {
       throw new BadRequestException(
         'That is the last active administrator. Promote another account first.',
+      );
+    }
+  }
+
+  /**
+   * The estate alerts go to superusers (ADR-096 follow-up). Removing the last
+   * active one - by revoking the flag, demoting, deactivating or deleting -
+   * would leave the alerts to the all-admins fallback silently, so it is
+   * refused: name another superuser first.
+   */
+  private async assertNotLastActiveSuperuser(
+    targetUserId: string,
+    target: { isSuperuser: boolean; isActive: boolean },
+  ): Promise<void> {
+    if (!target.isSuperuser || !target.isActive) return;
+
+    const [{ total }] = await this.database.db
+      .select({ total: count() })
+      .from(users)
+      .where(
+        and(eq(users.isSuperuser, true), eq(users.isActive, true), ne(users.id, targetUserId)),
+      );
+
+    if (total === 0) {
+      throw new BadRequestException(
+        'That is the last active superuser. Make another administrator a superuser first.',
       );
     }
   }

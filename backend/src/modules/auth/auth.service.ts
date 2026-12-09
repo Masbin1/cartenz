@@ -142,6 +142,9 @@ export class AuthService {
           passwordHash,
           region: dto.region,
           isAdmin,
+          // The first account runs the deployment, so it is also its operator
+          // of record: someone must receive the estate alerts from day one.
+          isSuperuser: true,
           // Nobody could have sent them mail yet; the admin's address is trusted.
           emailVerifiedAt: new Date(),
         })

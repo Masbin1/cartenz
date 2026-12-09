@@ -189,11 +189,12 @@ export class EstateMonitorService {
       return;
     }
 
-    const admins = await this.database.db
-      .select({ email: users.email })
+    const active = await this.database.db
+      .select({ email: users.email, isSuperuser: users.isSuperuser })
       .from(users)
       .where(and(eq(users.isAdmin, true), eq(users.isActive, true)));
-    if (admins.length === 0) return;
+    const { recipients, reason } = alertRecipients(active);
+    if (recipients.length === 0) return;
 
     const portal = await this.mail.portalUrl();
     const lines = opened.map((alert) => `- [${alert.severity.toUpperCase()}] ${alert.message}`);
@@ -205,12 +206,12 @@ export class EstateMonitorService {
     try {
       await transport.mailer.sendMail({
         from: transport.from,
-        to: admins.map((admin) => admin.email),
+        to: recipients,
         subject,
         text:
           `New conditions on the Cartenz host:\n\n${lines.join('\n')}\n\n` +
           (portal ? `Estate page: ${portal}/estate\n` : '') +
-          'You are receiving this because you are a Cartenz administrator.',
+          reason,
       });
       await this.database.db
         .update(estateAlerts)
@@ -293,3 +294,27 @@ export async function geventChild(
 }
 
 export { DEFAULT_THRESHOLDS };
+
+/**
+ * Who receives the estate alert email (ADR-096 follow-up): the active
+ * superusers. Only when there is none - a deployment from before the role, or
+ * every superuser deactivated - does it fall back to every active admin, so an
+ * alert is never sent to nobody. `active` is the active administrators.
+ */
+export function alertRecipients(
+  active: ReadonlyArray<{ email: string; isSuperuser: boolean }>,
+): { recipients: string[]; reason: string } {
+  const superusers = active.filter((user) => user.isSuperuser).map((user) => user.email);
+  if (superusers.length > 0) {
+    return {
+      recipients: superusers,
+      reason: 'You are receiving this because you are a Cartenz superuser.',
+    };
+  }
+  return {
+    recipients: active.map((user) => user.email),
+    reason:
+      'You are receiving this because you are a Cartenz administrator and no superuser is ' +
+      'configured. Make one administrator a superuser on the Users page to send these to them only.',
+  };
+}

@@ -23,6 +23,7 @@ interface EditingUser {
   name: string;
   region: UserRegion;
   isAdmin: boolean;
+  isSuperuser: boolean;
   isActive: boolean;
 }
 
@@ -85,6 +86,8 @@ export default function UsersPage() {
         region: editing.region,
         isAdmin: editing.isAdmin,
         isActive: editing.isActive,
+        // Only a superuser may send the flag at all; anyone else leaves it out.
+        ...(user?.isSuperuser ? { isSuperuser: editing.isAdmin && editing.isSuperuser } : {}),
       });
       setNotice(`${editing.name || editing.email} was updated.`);
       setEditing(null);
@@ -185,6 +188,7 @@ export default function UsersPage() {
     name: row.name,
     region: row.region,
     isAdmin: row.isAdmin,
+    isSuperuser: row.isSuperuser,
     isActive: row.isActive,
   });
 
@@ -403,6 +407,15 @@ export default function UsersPage() {
                   label="Administrator"
                   hint="Sees every region."
                 />
+                {user.isSuperuser ? (
+                  <Checkbox
+                    checked={editing.isAdmin && editing.isSuperuser}
+                    onChange={(checked) => setEditing({ ...editing, isSuperuser: checked })}
+                    disabled={saving || !editing.isAdmin}
+                    label="Superuser"
+                    hint="Receives the server alert emails. Must be an administrator."
+                  />
+                ) : null}
                 <Checkbox
                   checked={editing.isActive}
                   onChange={(checked) => setEditing({ ...editing, isActive: checked })}
@@ -461,7 +474,7 @@ export default function UsersPage() {
                           <UserIdentity row={row} isSelf={row.id === user.id} />
                         </td>
                         <td className="text-content-muted">{USER_REGION_LABELS[row.region]}</td>
-                        <td className="text-content-muted">{row.isAdmin ? 'Administrator' : 'Member'}</td>
+                        <td className="text-content-muted">{roleLabel(row)}</td>
                         <td>
                           <UserStatus active={row.isActive} />
                         </td>
@@ -484,7 +497,7 @@ export default function UsersPage() {
                         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                           <UserStatus active={row.isActive} />
                           <span className="meta">
-                            {USER_REGION_LABELS[row.region]} · {row.isAdmin ? 'Administrator' : 'Member'}
+                            {USER_REGION_LABELS[row.region]} · {roleLabel(row)}
                           </span>
                         </div>
                       </div>
@@ -732,4 +745,10 @@ function FormActions({
       </button>
     </div>
   );
+}
+
+/** The account's rank as one word for the table. */
+function roleLabel(row: UserRow): string {
+  if (row.isSuperuser) return 'Superuser';
+  return row.isAdmin ? 'Administrator' : 'Member';
 }
