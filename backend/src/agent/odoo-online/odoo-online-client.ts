@@ -119,7 +119,17 @@ export class OdooOnlineClient {
     ]);
 
     if (typeof result !== 'number') {
-      throw new OdooRpcError('authenticate returned no user id');
+      // Odoo answers `false` - not an error - when the database exists but the
+      // login and API key do not match: a revoked or expired key, a changed
+      // login, or a database rebuilt from another copy (its keys are not
+      // carried over). Said in those terms, because "no user id" tells the
+      // person nothing they can act on.
+      throw new OdooRpcError(
+        `Odoo at ${credentials.url} refused the stored login (${credentials.login}) and API key ` +
+          `for database "${credentials.db}". The API key has most likely expired or been revoked, ` +
+          'or the database was replaced. Create a new API key in Odoo (avatar menu, My Preferences, ' +
+          'Security, New API Key) and update it in this project\'s settings, under Odoo connection.',
+      );
     }
     return result;
   }
