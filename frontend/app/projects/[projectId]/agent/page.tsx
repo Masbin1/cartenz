@@ -30,7 +30,7 @@ import { BackLink } from '@/components/ui/page';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton, SkeletonText } from '@/components/ui/skeleton';
 import { CartenzMark } from '@/components/ui/cartenz-mark';
-import { ActivityTimeline } from '@/components/agent/activity-timeline';
+import { ActivityTimeline, scrollableAncestor } from '@/components/agent/activity-timeline';
 import { ChatMarkdown } from '@/components/agent/chat-markdown';
 import { PlanView } from '@/components/agent/plan-view';
 import { ApprovalPanel } from '@/components/agent/approval-panel';
@@ -266,7 +266,9 @@ export default function AgentWorkspacePage() {
 
   /** Follows the newest turn as it arrives, the way a chat window does. */
   useEffect(() => {
-    threadEndRef.current?.scrollIntoView({ block: 'nearest' });
+    // Scrolls the thread's own box only, so the page itself stays where it is.
+    const box = scrollableAncestor(threadEndRef.current);
+    if (box) box.scrollTop = box.scrollHeight;
   }, [thread.length]);
 
   /**

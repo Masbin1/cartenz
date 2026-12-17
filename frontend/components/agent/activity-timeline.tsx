@@ -47,6 +47,17 @@ const MARKER: Record<StatusTone, string> = {
  * per event, the time in monospace, the message in callout text. Only the
  * events that need a person (a failure, an approval) carry a labelled status.
  */
+/** The nearest ancestor that scrolls on its own, or null when only the page does. */
+export function scrollableAncestor(node: HTMLElement | null): HTMLElement | null {
+  for (let el = node?.parentElement ?? null; el && el !== document.body; el = el.parentElement) {
+    const { overflowY } = window.getComputedStyle(el);
+    if ((overflowY === 'auto' || overflowY === 'scroll') && el.scrollHeight > el.clientHeight) {
+      return el;
+    }
+  }
+  return null;
+}
+
 export function ActivityTimeline({ events }: { events: TaskEvent[] }) {
   const endRef = useRef<HTMLDivElement>(null);
   const countRef = useRef(0);
@@ -54,8 +65,11 @@ export function ActivityTimeline({ events }: { events: TaskEvent[] }) {
   useEffect(() => {
     // Only scroll when something new arrives, so a user reading history is not
     // dragged to the bottom on every re-render.
+    // Scrolls the timeline's own box, never the page: scrollIntoView would also
+    // scroll the window, dragging the workspace down to this log on load.
     if (events.length > countRef.current) {
-      endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      const box = scrollableAncestor(endRef.current);
+      box?.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
     }
     countRef.current = events.length;
   }, [events.length]);
