@@ -20,6 +20,7 @@ import type {
   ClaudeSignInStart,
   CodexSignInStart,
   ModelProviderId,
+  ModelComboRow,
   ModelProviderList,
   ModelProviderRow,
   ModelProviderTestResult,
@@ -413,6 +414,18 @@ export const api = {
 
   settings: {
     modelProviders: () => request<ModelProviderList>('/settings/model-providers'),
+    combos: () => request<ModelComboRow[]>('/settings/model-providers/combos'),
+    createCombo: (body: { name: string; strategy: string; memberRowIds?: string[] }) =>
+      request<ModelComboRow>('/settings/model-providers/combos', { method: 'POST', body }),
+    updateCombo: (comboId: string, body: { name?: string; strategy?: string; enabled?: boolean }) =>
+      request<ModelComboRow>(`/settings/model-providers/combos/${comboId}`, { method: 'PATCH', body }),
+    removeCombo: (comboId: string) =>
+      request<void>(`/settings/model-providers/combos/${comboId}`, { method: 'DELETE' }),
+    assignComboMember: (rowId: string, comboId: string | null) =>
+      request<ModelProviderRow>(`/settings/model-providers/${rowId}/combo`, {
+        method: 'PATCH',
+        body: { comboId },
+      }),
     /** The primary (lowest-priority, enabled) provider. Null when env-fallback. */
     primaryProvider: () =>
       request<{ id: string; label: string; providerId: string; model: string | null } | null>(

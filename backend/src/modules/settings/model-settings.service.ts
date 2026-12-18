@@ -1,17 +1,20 @@
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '../../core/database/database.service';
-import { modelSettings } from '../../core/database/schema';
+import { modelCombos, modelSettings } from '../../core/database/schema';
+import type { ModelComboRow } from '../../core/database/schema';
 import { AuditService } from '../../core/audit/audit.service';
 import { AUDIT_EVENTS } from '../../core/audit/audit-events';
 import { SECRETS_PROVIDER, type SecretsProvider } from '../../core/secrets/secrets.provider';
 import { APP_CONFIG } from '../../core/config/config.module';
 import type { AppConfig } from '../../core/config/configuration';
 import {
+  COMBO_STRATEGIES,
   isLoopbackUrl,
   isOAuthProvider,
   MODEL_PROVIDER_IDS,
   MODEL_PROVIDERS_REQUIRING_KEY,
+  type ComboStrategy,
   type ModelProviderId,
 } from '../../core/enums';
 
@@ -32,10 +35,26 @@ export interface ResolvedModelSettings {
   readonly fromEnvironment: boolean;
 }
 
+/** One combo resolved for the resolver. */
+export interface ResolvedCombo {
+  readonly id: string;
+  readonly priority: number;
+  readonly name: string;
+  readonly strategy: ComboStrategy;
+  readonly members: readonly ResolvedModelSettings[];
+  readonly revision: number;
+}
+
 /** The ordered chain the resolver builds providers from. */
 export interface ResolvedModelChain {
+  /**
+   * Standalone provider rows (no comboId). The resolver builds one provider per
+   * entry and merges them with combo entries by priority order.
+   */
   readonly members: readonly ResolvedModelSettings[];
-  /** Summed across the members that will actually be called. */
+  /** Combo groups to build alongside the flat members. */
+  readonly combos: readonly ResolvedCombo[];
+  /** Summed across all entries (members + combos + their members). */
   readonly revision: number;
   readonly fromEnvironment: boolean;
 }
@@ -68,6 +87,8 @@ export interface PublicModelProviderRow {
    */
   readonly warning: string | null;
   readonly updatedAt: string | null;
+  /** The combo this row belongs to, or null for a standalone chain entry. */
+  readonly comboId: string | null;
 }
 
 /** The deployment's configured providers, or the environment it falls back to. */
@@ -75,6 +96,33 @@ export interface ModelProviderList {
   readonly rows: readonly PublicModelProviderRow[];
   readonly fromEnvironment: boolean;
   readonly environmentSummary: string | null;
+}
+
+/** A combo row as the portal sees it. */
+export interface PublicComboRow {
+  readonly id: string;
+  readonly priority: number;
+  readonly name: string;
+  readonly strategy: ComboStrategy;
+  readonly enabled: boolean;
+  readonly revision: number;
+  readonly updatedAt: string | null;
+  /** The rows that belong to this combo, for display. */
+  readonly memberRows: readonly PublicModelProviderRow[];
+}
+
+export interface AddComboInput {
+  readonly name: string;
+  readonly strategy: ComboStrategy;
+  readonly priority?: number;
+  /** Provider row ids to add as members immediately. */
+  readonly memberRowIds?: string[];
+}
+
+export interface UpdateComboInput {
+  readonly name?: string;
+  readonly strategy?: ComboStrategy;
+  readonly enabled?: boolean;
 }
 
 export interface AddModelProviderInput {
@@ -173,30 +221,63 @@ export class ModelSettingsService {
     const enabled = rows.filter((row) => row.enabled);
 
     if (enabled.length === 0) {
+      // No rows at all — also check for combos before falling to env
+      const allCombos = await this.database.db
+        .select()
+        .from(modelCombos)
+        .orderBy(modelCombos.priority);
+      const enabledCombos = allCombos.filter((c) => c.enabled);
+
+      if (enabledCombos.length === 0) {
+        return {
+          members: [
+            {
+              id: null,
+              priority: 1,
+              label: 'Server configuration',
+              providerId: this.config.ai.provider,
+              model: this.config.ai.model ?? null,
+              baseUrl: this.config.ai.baseUrl ?? null,
+              structuredOutputs: null,
+              secretRef: null,
+              revision: 0,
+              fromEnvironment: true,
+            },
+          ],
+          combos: [],
+          revision: 0,
+          fromEnvironment: true,
+        };
+      }
+
+      // Combos exist but no standalone rows
+      const resolvedCombos = await this.resolveCombosFromRows(enabledCombos, rows);
       return {
-        members: [
-          {
-            id: null,
-            priority: 1,
-            label: 'Server configuration',
-            providerId: this.config.ai.provider,
-            model: this.config.ai.model ?? null,
-            baseUrl: this.config.ai.baseUrl ?? null,
-            structuredOutputs: null,
-            // Null, not the key: an environment-configured provider reads its key
-            // from configuration, and this field is a secret_records reference.
-            secretRef: null,
-            revision: 0,
-            fromEnvironment: true,
-          },
-        ],
-        revision: 0,
-        fromEnvironment: true,
+        members: [],
+        combos: resolvedCombos,
+        revision: enabledCombos.reduce((t, c) => t + c.revision, 0),
+        fromEnvironment: false,
       };
     }
 
+    // Load combos and separate standalone rows from combo members
+    const allCombos = await this.database.db
+      .select()
+      .from(modelCombos)
+      .orderBy(modelCombos.priority);
+    const enabledCombos = allCombos.filter((c) => c.enabled);
+
+    // Standalone = enabled rows that do not belong to any combo
+    const standalone = enabled.filter((row) => !row.comboId);
+    // Combo members = enabled rows that belong to an enabled combo
+    const resolvedCombos = await this.resolveCombosFromRows(enabledCombos, enabled);
+
+    const totalRevision =
+      standalone.reduce((t, row) => t + row.revision, 0) +
+      enabledCombos.reduce((t, c) => t + c.revision, 0);
+
     return {
-      members: enabled.map((row) => ({
+      members: standalone.map((row) => ({
         id: row.id,
         priority: row.priority,
         label: row.label ?? row.providerId,
@@ -208,11 +289,41 @@ export class ModelSettingsService {
         revision: row.revision,
         fromEnvironment: false,
       })),
-      // Summed rather than maxed: an added or removed row must change this, and
-      // both leave the surviving rows' own revisions untouched.
-      revision: enabled.reduce((total, row) => total + row.revision, 0),
+      combos: resolvedCombos,
+      revision: totalRevision || 1,
       fromEnvironment: false,
     };
+  }
+
+  /** Build ResolvedCombo objects from the given combo rows, filtering members from enabledRows. */
+  private resolveCombosFromRows(
+    combos: ModelComboRow[],
+    enabledRows: (typeof modelSettings.$inferSelect)[],
+  ): ResolvedCombo[] {
+    return combos.map((combo) => {
+      const members = enabledRows
+        .filter((row) => row.comboId === combo.id)
+        .map((row) => ({
+          id: row.id,
+          priority: row.priority,
+          label: row.label ?? row.providerId,
+          providerId: row.providerId as ModelProviderId,
+          model: row.model,
+          baseUrl: row.baseUrl,
+          structuredOutputs: row.structuredOutputs,
+          secretRef: row.secretRef,
+          revision: row.revision,
+          fromEnvironment: false as const,
+        }));
+      return {
+        id: combo.id,
+        priority: combo.priority,
+        name: combo.name,
+        strategy: combo.strategy as ComboStrategy,
+        members,
+        revision: combo.revision,
+      };
+    });
   }
 
   /**
@@ -237,6 +348,131 @@ export class ModelSettingsService {
       model: enabled.model,
     };
   }
+
+  // ---------------------------------------------------------------------------
+  // Combo management
+  // ---------------------------------------------------------------------------
+
+  /** Every combo, with its member rows in provider order. */
+  async listCombos(): Promise<PublicComboRow[]> {
+    const combos = await this.database.db
+      .select()
+      .from(modelCombos)
+      .orderBy(modelCombos.priority);
+
+    const rows = await this.database.db
+      .select()
+      .from(modelSettings)
+      .orderBy(modelSettings.priority);
+
+    return combos.map((combo) => ({
+      id: combo.id,
+      priority: combo.priority,
+      name: combo.name,
+      strategy: combo.strategy as ComboStrategy,
+      enabled: combo.enabled,
+      revision: combo.revision,
+      updatedAt: combo.updatedAt?.toISOString() ?? null,
+      memberRows: rows
+        .filter((row) => row.comboId === combo.id)
+        .map((row) => this.toPublicRow(row)),
+    }));
+  }
+
+  /**
+   * Creates a combo, assigning it the next available priority, then optionally
+   * assigns the given provider rows to it. Rows moved into the combo no longer
+   * appear as standalone chain entries.
+   */
+  async addCombo(_userId: string, input: AddComboInput): Promise<PublicComboRow> {
+    if (!COMBO_STRATEGIES.includes(input.strategy as ComboStrategy)) {
+      throw new BadRequestException(
+        `strategy must be one of: ${COMBO_STRATEGIES.join(', ')}`,
+      );
+    }
+
+    const priority = input.priority ?? (await this.nextPriority());
+
+    const [combo] = await this.database.db
+      .insert(modelCombos)
+      .values({
+        name: input.name.trim(),
+        strategy: input.strategy,
+        priority,
+        enabled: true,
+        revision: 1,
+      })
+      .returning();
+
+    if (input.memberRowIds && input.memberRowIds.length > 0) {
+      await this.database.db
+        .update(modelSettings)
+        .set({ comboId: combo.id })
+        .where(sql`id = ANY(${input.memberRowIds})`);
+    }
+
+    return (await this.listCombos()).find((c) => c.id === combo.id)!;
+  }
+
+  async updateCombo(comboId: string, input: UpdateComboInput): Promise<PublicComboRow> {
+    if (input.strategy && !COMBO_STRATEGIES.includes(input.strategy)) {
+      throw new BadRequestException(
+        `strategy must be one of: ${COMBO_STRATEGIES.join(', ')}`,
+      );
+    }
+
+    const [updated] = await this.database.db
+      .update(modelCombos)
+      .set({
+        ...(input.name ? { name: input.name.trim() } : {}),
+        ...(input.strategy ? { strategy: input.strategy } : {}),
+        ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+        revision: sql`revision + 1`,
+        updatedAt: new Date(),
+      })
+      .where(eq(modelCombos.id, comboId))
+      .returning();
+
+    if (!updated) throw new NotFoundException('Combo not found.');
+    return (await this.listCombos()).find((c) => c.id === comboId)!;
+  }
+
+  async removeCombo(comboId: string): Promise<void> {
+    // Release members back to standalone (no longer belong to this combo)
+    await this.database.db
+      .update(modelSettings)
+      .set({ comboId: null })
+      .where(eq(modelSettings.comboId, comboId));
+
+    await this.database.db
+      .delete(modelCombos)
+      .where(eq(modelCombos.id, comboId));
+  }
+
+  /** Assign a provider row to a combo (or remove from combo when comboId is null). */
+  async assignToCombo(rowId: string, comboId: string | null): Promise<PublicModelProviderRow> {
+    if (comboId !== null) {
+      const [combo] = await this.database.db
+        .select()
+        .from(modelCombos)
+        .where(eq(modelCombos.id, comboId))
+        .limit(1);
+      if (!combo) throw new NotFoundException('Combo not found.');
+    }
+
+    const [row] = await this.database.db
+      .update(modelSettings)
+      .set({ comboId, revision: sql`revision + 1`, updatedAt: new Date() })
+      .where(eq(modelSettings.id, rowId))
+      .returning();
+
+    if (!row) throw new NotFoundException('Provider row not found.');
+    return this.toPublicRow(row);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Provider row management
+  // ---------------------------------------------------------------------------
 
   /**
    * Adds a provider row, sealing the key through the secrets provider.
@@ -594,11 +830,12 @@ export class ModelSettingsService {
   }
 
   private async nextPriority(): Promise<number> {
-    const rows = await this.database.db
-      .select({ priority: modelSettings.priority })
-      .from(modelSettings);
-
-    return rows.reduce((max, row) => Math.max(max, row.priority), 0) + 1;
+    const [rows, combos] = await Promise.all([
+      this.database.db.select({ priority: modelSettings.priority }).from(modelSettings),
+      this.database.db.select({ priority: modelCombos.priority }).from(modelCombos),
+    ]);
+    const allPriorities = [...rows, ...combos].map((r) => r.priority);
+    return allPriorities.reduce((max, p) => Math.max(max, p), 0) + 1;
   }
 
   private async storedRow(rowId: string): Promise<StoredRow | undefined> {
@@ -627,6 +864,7 @@ export class ModelSettingsService {
       structuredOutputs: row.structuredOutputs,
       warning: this.keylessLoopbackWarning(row.baseUrl, hasApiKey),
       updatedAt: row.updatedAt?.toISOString() ?? null,
+      comboId: row.comboId ?? null,
     };
   }
 

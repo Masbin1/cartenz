@@ -844,6 +844,8 @@ export interface ModelProviderRow {
   /** Set when the row is accepted but likely to fail, e.g. a keyless local gateway. */
   warning: string | null;
   updatedAt: string | null;
+  /** The combo this row belongs to, or null if it is a standalone chain entry. */
+  comboId: string | null;
 }
 
 /**
@@ -866,6 +868,29 @@ export interface ClaudeSignInStart {
 
 /** The same two values start a Codex sign-in. */
 export type CodexSignInStart = ClaudeSignInStart;
+
+/** Routing strategies for a combo. */
+export type ComboStrategy = 'failover' | 'round_robin' | 'random' | 'least_load';
+
+/** Human-readable label per strategy. */
+export const COMBO_STRATEGY_LABELS: Record<ComboStrategy, string> = {
+  failover: 'Failover',
+  round_robin: 'Round robin',
+  random: 'Random',
+  least_load: 'Least load',
+};
+
+/** A named group of provider rows with a routing strategy. */
+export interface ModelComboRow {
+  id: string;
+  priority: number;
+  name: string;
+  strategy: ComboStrategy;
+  enabled: boolean;
+  revision: number;
+  updatedAt: string | null;
+  memberRows: ModelProviderRow[];
+}
 
 /** An organisation's configured providers, or the environment it falls back to. */
 export interface ModelProviderList {

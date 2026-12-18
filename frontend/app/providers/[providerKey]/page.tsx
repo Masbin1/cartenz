@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { ArrowDown, ArrowUp, Copy, ExternalLink, Pencil, Plus, Power, PowerOff, Trash2, Zap } from 'lucide-react';
+import { ArrowDown, ArrowUp, Copy, ExternalLink, Layers, Pencil, Plus, Power, PowerOff, Trash2, Zap } from 'lucide-react';
 import { useRequireAuth } from '@/lib/auth';
 import { ApiError, api } from '@/lib/api';
 import type {
   ClaudeModelCatalogue,
+  ModelComboRow,
   ModelProviderList,
   ModelProviderRow,
   ModelProviderTestResult,
@@ -56,6 +57,7 @@ export default function ProviderPage() {
   const [testingId, setTestingId] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, ModelProviderTestResult>>({});
   const [primaryRowId, setPrimaryRowId] = useState<string | null>(null);
+  const [combos, setCombos] = useState<ModelComboRow[]>([]);
   // The models a subscription sign-in serves, for whichever one this page is.
   const [signInModels, setSignInModels] = useState<ClaudeModelCatalogue | null>(null);
 
@@ -68,12 +70,14 @@ export default function ProviderPage() {
 
   const load = useCallback(async () => {
     try {
-      const [providerList, primary] = await Promise.all([
+      const [providerList, primary, comboList] = await Promise.all([
         api.settings.modelProviders(),
         api.settings.primaryProvider(),
+        api.settings.combos(),
       ]);
       setList(providerList);
       setPrimaryRowId(primary?.id ?? null);
+      setCombos(comboList);
     } catch (caught) {
       setError(
         caught instanceof ApiError ? caught.message : 'The connections could not be loaded.',
@@ -272,6 +276,10 @@ export default function ProviderPage() {
                       onMove={(direction) => move(row, direction)}
                       onToggle={() => void toggle(row)}
                       onRemove={() => remove(row)}
+                      combos={combos}
+                      onAssignCombo={(comboId) =>
+                        void run(row.id, () => api.settings.assignComboMember(row.id, comboId), 'Combo assignment updated.')
+                      }
                     />
                     {editingId === row.id ? (
                       <div className="mt-4 border-t border-surface-border pt-4">
@@ -377,6 +385,8 @@ function ConnectionRow({
   onMove,
   onToggle,
   onRemove,
+  combos,
+  onAssignCombo,
 }: {
   row: ModelProviderRow;
   index: number;
@@ -392,6 +402,8 @@ function ConnectionRow({
   onMove: (direction: -1 | 1) => void;
   onToggle: () => void;
   onRemove: () => void;
+  combos: ModelComboRow[];
+  onAssignCombo: (comboId: string | null) => void;
 }) {
   return (
     <div>
@@ -422,6 +434,11 @@ function ConnectionRow({
           <p className="mt-0.5 text-meta text-content-subtle">
             {row.model ? <span className="font-mono text-caption">{row.model}</span> : 'Default model'}
             {row.warning ? <span className="text-state-waiting"> · {row.warning}</span> : null}
+            {combos.find((c) => c.id === row.comboId) ? (
+              <span className="text-content-muted">
+                {' · '}In combo: <span className="font-medium">{combos.find((c) => c.id === row.comboId)?.name}</span>
+              </span>
+            ) : null}
           </p>
         </div>
 
@@ -462,6 +479,23 @@ function ConnectionRow({
                   icon: row.enabled ? PowerOff : Power,
                   onSelect: onToggle,
                   disabled: busy,
+                  separated: true,
+                },
+                {
+                  label: row.comboId ? 'Remove from combo' : 'Assign to combo…',
+                  icon: Layers,
+                  onSelect: () => {
+                    if (row.comboId) {
+                      onAssignCombo(null);
+                    } else if (combos.length > 0) {
+                      const names = combos.map((c) => c.name).join(', ');
+                      const target = window.prompt(`Assign to which combo? (${names})`);
+                      if (!target) return;
+                      const found = combos.find((c) => c.name.toLowerCase() === target.toLowerCase());
+                      if (found) onAssignCombo(found.id);
+                    }
+                  },
+                  disabled: busy || (combos.length === 0 && !row.comboId),
                   separated: true,
                 },
                 {

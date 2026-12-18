@@ -139,10 +139,19 @@ describe('ModelSettingsService', () => {
         {
           db: {
             select: () => ({
-              from: () => ({
+              from: (table: unknown) => ({
                 // Sorted here because this stands in for the SQL ORDER BY;
                 // the assertion below is that the service asks for it at all.
-                orderBy: async () => [...returned].sort((a, b) => a.priority - b.priority),
+                // modelCombos table returns [] so it does not affect revision math.
+                orderBy: async () => {
+                  // modelCombos table object has no 'provider_id' column;
+                  // detect by checking whether the table's column keys look like
+                  // the combo table (has 'strategy') vs the settings table (has 'provider_id').
+                  const tbl = table as Record<string, unknown>;
+                  const isComboTable = 'strategy' in tbl || 'name' in tbl;
+                  if (isComboTable) return [];
+                  return [...returned].sort((a, b) => a.priority - b.priority);
+                },
               }),
             }),
           },

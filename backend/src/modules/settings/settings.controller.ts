@@ -15,10 +15,13 @@ import {
 } from '@nestjs/common';
 import {
   AddModelProviderDto,
+  AssignComboMemberDto,
   CompleteClaudeOAuthDto,
   CompleteCodexOAuthDto,
+  CreateComboDto,
   DiscoverModelsDto,
   ReorderModelProvidersDto,
+  UpdateComboDto,
   UpdateModelProviderDto,
 } from './dto/model-settings.dto';
 import { ModelSettingsService } from './model-settings.service';
@@ -112,6 +115,64 @@ export class SettingsController {
   @Get('model-providers/primary')
   async primaryModelProvider() {
     return this.modelSettings.primary();
+  }
+
+  // -------------------------------------------------------------------------
+  // Combo endpoints
+  // -------------------------------------------------------------------------
+
+  /** All combos, with their member rows. Admin readable. */
+  @Get('model-providers/combos')
+  async listCombos() {
+    return this.modelSettings.listCombos();
+  }
+
+  @Post('model-providers/combos')
+  @HttpCode(HttpStatus.CREATED)
+  async createCombo(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateComboDto,
+  ) {
+    await this.authz.requireAdmin(user);
+    const result = await this.modelSettings.addCombo(user.userId, dto);
+    this.providers.invalidate();
+    return result;
+  }
+
+  @Patch('model-providers/combos/:comboId')
+  async updateCombo(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('comboId', ParseUUIDPipe) comboId: string,
+    @Body() dto: UpdateComboDto,
+  ) {
+    await this.authz.requireAdmin(user);
+    const result = await this.modelSettings.updateCombo(comboId, dto);
+    this.providers.invalidate();
+    return result;
+  }
+
+  @Delete('model-providers/combos/:comboId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async removeCombo(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('comboId', ParseUUIDPipe) comboId: string,
+  ) {
+    await this.authz.requireAdmin(user);
+    await this.modelSettings.removeCombo(comboId);
+    this.providers.invalidate();
+  }
+
+  /** Assign a provider row to a combo, or remove it from its combo (comboId null). */
+  @Patch('model-providers/:rowId/combo')
+  async assignComboMember(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('rowId', ParseUUIDPipe) rowId: string,
+    @Body() dto: AssignComboMemberDto,
+  ) {
+    await this.authz.requireAdmin(user);
+    const result = await this.modelSettings.assignToCombo(rowId, dto.comboId ?? null);
+    this.providers.invalidate();
+    return result;
   }
 
   @Get('odoo-settings')

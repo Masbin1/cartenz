@@ -5,6 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { RedisService } from '../../core/redis/redis.service';
 import { z } from 'zod';
 import { APP_CONFIG } from '../../core/config/config.module';
 import type { AppConfig } from '../../core/config/configuration';
@@ -20,6 +21,7 @@ import {
 import { ClaudeOAuthService } from '../../modules/settings/oauth/claude-oauth.service';
 import { CodexOAuthService } from '../../modules/settings/oauth/codex-oauth.service';
 import { AiSdkModelProvider } from './ai-sdk-model-provider';
+import { ComboModelProvider } from './combo-model-provider';
 import { ScriptedModelProvider } from './scripted-model-provider';
 import { GuardedModelProvider } from './guarded-model-provider';
 import { FailoverModelProvider, type FailoverMember } from './failover-model-provider';
@@ -89,6 +91,7 @@ export class ModelProviderResolver {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly claudeOAuth: ClaudeOAuthService,
     private readonly codexOAuth: CodexOAuthService,
+    private readonly redis: RedisService,
   ) {}
 
   /**
@@ -119,7 +122,17 @@ export class ModelProviderResolver {
       ? chain.members.filter((member) => isLoopbackUrl(member.baseUrl))
       : chain.members;
 
-    if (localOnly && eligible.length === 0) {
+    // Combo entries: apply the same localOnly filter to their members
+    const eligibleCombos = localOnly
+      ? chain.combos
+          .map((combo) => ({
+            ...combo,
+            members: combo.members.filter((m) => isLoopbackUrl(m.baseUrl)),
+          }))
+          .filter((combo) => combo.members.length > 0)
+      : chain.combos;
+
+    if (localOnly && eligible.length === 0 && eligibleCombos.length === 0) {
       throw new BadRequestException(
         'This project permits only model providers that do not leave the host (loopback base ' +
           'URLs), and none of the deployment\'s configured providers is one. Configure a local ' +
@@ -129,7 +142,11 @@ export class ModelProviderResolver {
 
     // Mock is not a chain: it calls nothing, so there is nothing to fail over
     // from, and wrapping it would suggest otherwise.
-    if (eligible.length === 1 && eligible[0].providerId === 'mock') {
+    if (
+      eligible.length === 1 &&
+      eligibleCombos.length === 0 &&
+      eligible[0].providerId === 'mock'
+    ) {
       const provider = new GuardedModelProvider(
         new ScriptedModelProvider(this.config),
         this.boundary,
@@ -138,14 +155,46 @@ export class ModelProviderResolver {
       return provider;
     }
 
-    const members: FailoverMember[] = [];
+    // Build all entries (standalone + combos) and sort by priority
+    type ChainEntry = { priority: number; label: string; provider: ModelProvider };
+    const entries: ChainEntry[] = [];
+
     for (const settings of eligible) {
-      members.push({
+      entries.push({
         priority: settings.priority,
         label: settings.label,
         provider: await this.buildOne(settings, projectId),
       });
     }
+
+    for (const combo of eligibleCombos) {
+      const comboMembers = await Promise.all(
+        combo.members.map(async (m) => ({
+          label: m.label,
+          provider: await this.buildOne(m, projectId),
+        })),
+      );
+      entries.push({
+        priority: combo.priority,
+        label: combo.name,
+        provider: new ComboModelProvider(
+          combo.id,
+          combo.name,
+          combo.strategy,
+          comboMembers,
+          this.redis.client,
+        ),
+      });
+    }
+
+    // Sort entries by priority ascending (lowest number = tried first)
+    entries.sort((a, b) => a.priority - b.priority);
+
+    const members: FailoverMember[] = entries.map((e) => ({
+      priority: e.priority,
+      label: e.label,
+      provider: e.provider,
+    }));
 
     // Guarded on the outside, once. Every member is reached through this wrapper,
     // so there is no path to a provider that skips the AI data boundary — and a

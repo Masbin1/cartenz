@@ -306,6 +306,22 @@ export type GitTransport = (typeof GIT_TRANSPORTS)[number];
  * Groq, OpenRouter, Together and a self-hosted vLLM equally. Naming each vendor
  * would imply the platform knows something about them that it does not.
  */
+/**
+ * Routing strategies a combo can use (ADR-056).
+ *
+ * failover    — try members in order; move to the next only on failure
+ * round_robin — distribute requests evenly in turn (Redis counter)
+ * random      — pick a member at random each request
+ * least_load  — pick the member with the fewest in-flight requests (Redis counter)
+ */
+export const COMBO_STRATEGIES = [
+  'failover',
+  'round_robin',
+  'random',
+  'least_load',
+] as const;
+export type ComboStrategy = (typeof COMBO_STRATEGIES)[number];
+
 export const MODEL_PROVIDER_IDS = [
   'mock',
   'anthropic',

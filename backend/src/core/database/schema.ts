@@ -34,6 +34,7 @@ import {
   PROJECT_PROVISIONING_STATUSES,
   PROJECT_TYPES,
   USER_REGIONS,
+  COMBO_STRATEGIES,
 } from '../enums';
 import { AGENT_TASK_STATUSES } from '../../agent/task-state';
 
@@ -491,6 +492,49 @@ export const projects = pgTable(
  * global chain. The API key is not here: `secret_ref` points into
  * secret_records, the same way a repository credential does.
  */
+/**
+ * A named group of model_settings rows with a routing strategy (ADR-056).
+ *
+ * A combo sits in the global chain at its own priority, exactly like a single
+ * provider row. At runtime the combo picks one of its members using its strategy
+ * and delegates the call; the caller never knows it reached a group.
+ *
+ * Members are `model_settings` rows whose `combo_id` is set to this row's id.
+ * They do not appear in the chain on their own — the combo is their only
+ * representative there.
+ */
+export const modelCombos = pgTable(
+  'model_combos',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /**
+     * Position in the global chain. Shared with model_settings.priority, so
+     * the two tables together define one ordered list; enforced by the service
+     * rather than a constraint, because Postgres cannot span two tables cheaply.
+     */
+    priority: integer('priority').notNull(),
+    name: text('name').notNull(),
+    /**
+     * How the combo picks a member each call.
+     *
+     * failover    — ordered; next member only on the previous one's failure
+     * round_robin — evenly distributed in turn (Redis counter per combo id)
+     * random      — uniformly random each call
+     * least_load  — member with the fewest in-flight requests (Redis counter)
+     */
+    strategy: text('strategy', { enum: asEnum(COMBO_STRATEGIES) }).notNull().default('failover'),
+    enabled: boolean('enabled').notNull().default(true),
+    /** Bumped on any write so the resolver cache is invalidated. */
+    revision: integer('revision').notNull().default(1),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    priorityUnique: uniqueIndex('model_combos_priority_unique').on(table.priority),
+  }),
+);
+export type ModelComboRow = typeof modelCombos.$inferSelect;
+
 export const modelSettings = pgTable(
   'model_settings',
   {
@@ -529,11 +573,18 @@ export const modelSettings = pgTable(
     updatedByUserId: uuid('updated_by_user_id').references(() => users.id, {
       onDelete: 'set null',
     }),
+    /**
+     * When set, this row is a member of the named combo rather than a standalone
+     * chain entry. The resolver groups rows by combo_id and passes each group to
+     * the combo provider; a row with a combo_id is excluded from the flat chain.
+     */
+    comboId: uuid('combo_id').references(() => modelCombos.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
     priorityUnique: uniqueIndex('model_settings_priority_unique').on(table.priority),
+    byCombo: index('model_settings_combo_idx').on(table.comboId),
   }),
 );
 

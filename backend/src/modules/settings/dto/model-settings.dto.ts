@@ -8,7 +8,7 @@ import {
   IsUUID,
   MaxLength,
 } from 'class-validator';
-import { MODEL_PROVIDER_IDS, type ModelProviderId } from '../../../core/enums';
+import { MODEL_PROVIDER_IDS, COMBO_STRATEGIES, type ModelProviderId, type ComboStrategy } from '../../../core/enums';
 
 /**
  * One provider row (ADR-023, extended to a list).
@@ -155,3 +155,48 @@ export class CompleteClaudeOAuthDto {
  * limits as the Claude one, so it inherits them.
  */
 export class CompleteCodexOAuthDto extends CompleteClaudeOAuthDto {}
+
+
+// ---------------------------------------------------------------------------
+// Combo DTOs
+// ---------------------------------------------------------------------------
+
+export class CreateComboDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  name!: string;
+
+  @IsIn(COMBO_STRATEGIES as unknown as string[], {
+    message: `strategy must be one of: ${(COMBO_STRATEGIES as unknown as string[]).join(', ')}`,
+  })
+  strategy!: ComboStrategy;
+
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  memberRowIds?: string[];
+}
+
+export class UpdateComboDto {
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  name?: string;
+
+  @IsOptional()
+  @IsIn(COMBO_STRATEGIES as unknown as string[])
+  strategy?: ComboStrategy;
+
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean;
+}
+
+export class AssignComboMemberDto {
+  /** The combo to assign to, or null to remove from any combo. */
+  @IsOptional()
+  @IsUUID()
+  comboId?: string | null;
+}

@@ -25,6 +25,7 @@ const row = (over: Partial<ModelProviderRow>): ModelProviderRow => ({
   structuredOutputs: null,
   warning: null,
   updatedAt: null,
+  comboId: null,
   ...over,
 });
 
