@@ -34,6 +34,7 @@ import { ActivityTimeline, scrollableAncestor } from '@/components/agent/activit
 import { ChatMarkdown } from '@/components/agent/chat-markdown';
 import { PlanView } from '@/components/agent/plan-view';
 import { ApprovalPanel } from '@/components/agent/approval-panel';
+import { GUIDANCE_ANCHORS, TaskGuidanceCard } from '@/components/agent/task-guidance-card';
 import { PreviewPanel } from '@/components/projects/preview-panel';
 import { TaskInspector } from '@/components/agent/task-inspector';
 import { BrowserPanel } from '@/components/agent/browser-panel';
@@ -771,12 +772,18 @@ export default function AgentWorkspacePage() {
                 />
               )}
 
+              {/* What is happening with the selected request and what to do next,
+                  in one coloured line, so nobody has to read the page to find out. */}
+              {task ? <TaskGuidanceCard task={task} events={events} /> : null}
+
               {task?.pendingApproval ? (
-                <ApprovalPanel
-                  approval={task.pendingApproval}
-                  onDecide={decide}
-                  canDecide={canDecide}
-                />
+                <div id={GUIDANCE_ANCHORS.approval} className="scroll-mt-6">
+                  <ApprovalPanel
+                    approval={task.pendingApproval}
+                    onDecide={decide}
+                    canDecide={canDecide}
+                  />
+                </div>
               ) : null}
 
               {/*
@@ -1009,7 +1016,11 @@ export default function AgentWorkspacePage() {
             </section>
 
             {/* A scrolling log beside other content: the one region here that is boxed. */}
-            <section aria-labelledby="activity-title" className="panel overflow-hidden">
+            <section
+              id={GUIDANCE_ANCHORS.activity}
+              aria-labelledby="activity-title"
+              className="panel scroll-mt-6 overflow-hidden"
+            >
               <div className="panel-header">
                 <div className="flex min-w-0 items-baseline gap-3">
                   <h2 id="activity-title" className="text-headline text-content">
@@ -1033,7 +1044,7 @@ export default function AgentWorkspacePage() {
             ) : null}
 
             {task?.hasDiff ? (
-              <section aria-labelledby="diff-title">
+              <section id={GUIDANCE_ANCHORS.changes} aria-labelledby="diff-title" className="scroll-mt-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0">
                     <h2 id="diff-title" className="text-headline text-content">
@@ -1088,7 +1099,11 @@ export default function AgentWorkspacePage() {
               </section>
             ) : null}
 
-            {task?.plan ? <PlanView plan={task.plan} /> : null}
+            {task?.plan ? (
+              <div id={GUIDANCE_ANCHORS.plan} className="scroll-mt-6">
+                <PlanView plan={task.plan} />
+              </div>
+            ) : null}
           </div>
 
           {/* RIGHT: the selected request's outcome. Under the conversation below lg. */}

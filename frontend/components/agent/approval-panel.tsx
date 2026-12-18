@@ -59,7 +59,7 @@ export function ApprovalPanel({
   return (
     <section
       aria-label="Approval required"
-      className="animate-rise-in rounded-card border border-state-waiting/30 bg-surface-raised px-5 py-5 sm:px-6"
+      className="animate-rise-in rounded-card border-2 border-state-waiting/50 bg-state-waiting/[0.04] px-5 py-5 sm:px-6"
     >
       <StatusDot tone="waiting" pulse size="small">
         Awaiting your approval
