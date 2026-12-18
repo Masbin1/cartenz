@@ -194,7 +194,12 @@ export default function SettingsPage() {
   // series, and the add form for registering one.
   const [versions, setVersions] = useState<OdooVersionRepository[] | null>(null);
   const [addingVersion, setAddingVersion] = useState(false);
-  const [versionForm, setVersionForm] = useState({
+  const [versionForm, setVersionForm] = useState<{
+    version: string;
+    basePath: string;
+    enterprisePath: string;
+    description: string;
+  }>({
     version: REGISTRABLE_ODOO_VERSIONS[REGISTRABLE_ODOO_VERSIONS.length - 1],
     basePath: '',
     enterprisePath: '',
