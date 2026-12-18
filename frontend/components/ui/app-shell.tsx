@@ -10,6 +10,8 @@ import {
   LayoutGrid,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Server,
   Sparkles,
   Settings,
@@ -25,6 +27,33 @@ import { ActionMenu } from '@/components/ui/action-menu';
 import { ThemeSwitcher } from '@/components/ui/theme-switcher';
 import { PushOptIn } from '@/components/ui/push-opt-in';
 import { UPDATES, UPDATES_SEEN_KEY, hasUnseenUpdate, visibleUpdates } from '@/lib/updates';
+import { SIDEBAR_STORAGE_KEY } from '@/lib/theme-script';
+
+/**
+ * The desktop sidebar can shrink to an icon rail. The state is a data
+ * attribute on <html> (read before first paint by THEME_INIT_SCRIPT, so a
+ * collapsed rail never flashes open) and every collapsed style is a
+ * `lg:sidebar-collapsed:` variant: CSS does the layout, React only flips the
+ * attribute. Phones keep the drawer, which is always full width.
+ */
+function useSidebarCollapsed() {
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    setCollapsed(document.documentElement.dataset.sidebar === 'collapsed');
+  }, []);
+  const toggle = () => {
+    const next = !(document.documentElement.dataset.sidebar === 'collapsed');
+    if (next) document.documentElement.dataset.sidebar = 'collapsed';
+    else delete document.documentElement.dataset.sidebar;
+    try {
+      window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? 'collapsed' : 'expanded');
+    } catch {
+      // Not remembered this time; the toggle still works.
+    }
+    setCollapsed(next);
+  };
+  return [collapsed, toggle] as const;
+}
 
 interface NavItem {
   href: string;
@@ -81,10 +110,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [drawerOpen]);
 
   return (
-    <div className="min-h-screen lg:pl-64">
-      {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 border-r border-surface-border bg-surface lg:flex">
-        <Sidebar pathname={pathname} />
+    <div className="min-h-screen transition-[padding] duration-200 lg:pl-64 lg:sidebar-collapsed:pl-[4.5rem]">
+      {/* Desktop sidebar: full, or an icon rail when collapsed. */}
+      <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 border-r border-surface-border bg-surface transition-[width] duration-200 lg:flex lg:sidebar-collapsed:w-[4.5rem]">
+        <Sidebar pathname={pathname} collapsible />
       </aside>
 
       {/* Mobile top bar */}
@@ -135,29 +164,53 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
-function Sidebar({ pathname }: { pathname: string }) {
+function Sidebar({ pathname, collapsible = false }: { pathname: string; collapsible?: boolean }) {
   const { user } = useAuth();
   const administration = user?.isAdmin ? [...ADMINISTRATION, ...ADMIN_ONLY] : ADMINISTRATION;
   const unseen = useUnseenUpdates(user?.isAdmin === true, Boolean(user));
+  const [collapsed, toggleCollapsed] = useSidebarCollapsed();
+  const toggleLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
   return (
-    <div className="flex h-full w-full flex-col px-3 py-5">
-      <Link href="/dashboard" className="mb-8 flex items-center gap-2.5 px-3">
-        <CartenzMark size={26} />
-        <span className="flex flex-col leading-none">
-          <span className="text-headline tracking-tight text-content">Cartenz</span>
-          <span className="mt-1 text-caption text-content-subtle">by LinkedERP</span>
-        </span>
-      </Link>
+    <div className="flex h-full w-full flex-col px-3 py-5 lg:sidebar-collapsed:px-2.5">
+      <div className="mb-8 flex items-center gap-2 lg:sidebar-collapsed:mb-6 lg:sidebar-collapsed:flex-col lg:sidebar-collapsed:gap-3">
+        <Link
+          href="/dashboard"
+          className="flex min-w-0 flex-1 items-center gap-2.5 px-3 lg:sidebar-collapsed:flex-none lg:sidebar-collapsed:px-0"
+          title="Cartenz"
+        >
+          <CartenzMark size={26} />
+          <span className="flex flex-col leading-none lg:sidebar-collapsed:hidden">
+            <span className="text-headline tracking-tight text-content">Cartenz</span>
+            <span className="mt-1 text-caption text-content-subtle">by LinkedERP</span>
+          </span>
+        </Link>
+        {collapsible ? (
+          <button
+            type="button"
+            onClick={toggleCollapsed}
+            aria-label={toggleLabel}
+            aria-expanded={!collapsed}
+            title={toggleLabel}
+            className="icon-btn h-8 w-8 shrink-0"
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
+            ) : (
+              <PanelLeftClose className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
+            )}
+          </button>
+        ) : null}
+      </div>
 
       <nav aria-label="Primary" className="flex flex-1 flex-col">
         <NavGroup items={PRIMARY} pathname={pathname} />
-        <div className="mx-3 my-4 border-t border-surface-border" />
+        <div className="mx-3 my-4 border-t border-surface-border lg:sidebar-collapsed:mx-2" />
         <NavGroup items={administration} pathname={pathname} />
-        <div className="mx-3 my-4 border-t border-surface-border" />
+        <div className="mx-3 my-4 border-t border-surface-border lg:sidebar-collapsed:mx-2" />
         <NavGroup items={[UPDATES_ITEM]} pathname={pathname} dotted={unseen ? UPDATES_ITEM.href : null} />
       </nav>
 
-      <ThemeSwitcher className="mx-3 mb-3" />
+      <ThemeSwitcher className="mx-3 mb-3 lg:sidebar-collapsed:mx-0" />
       <AccountMenu pathname={pathname} />
     </div>
   );
@@ -208,24 +261,43 @@ function NavGroup({
         const active = pathname === href || pathname.startsWith(`${href}/`);
         return (
           <li key={href}>
+            {/*
+              Collapsed, the label is gone, so the icon carries the item alone:
+              bigger, full-contrast, a filled accent tile when active, and the
+              label as a tooltip on hover or keyboard focus.
+            */}
             <Link
               href={href}
               aria-current={active ? 'page' : undefined}
-              className={`group flex items-center gap-3 rounded-control px-3 py-2 text-callout font-medium transition-colors ${
+              aria-label={label}
+              className={`group relative flex items-center gap-3 rounded-control px-3 py-2 text-callout font-medium transition-colors lg:sidebar-collapsed:mx-auto lg:sidebar-collapsed:h-11 lg:sidebar-collapsed:w-11 lg:sidebar-collapsed:justify-center lg:sidebar-collapsed:rounded-xl lg:sidebar-collapsed:px-0 lg:sidebar-collapsed:py-0 ${
                 active
-                  ? 'bg-surface-raised text-content ring-1 ring-surface-border'
-                  : 'text-content-muted hover:bg-surface-overlay/70 hover:text-content'
+                  ? 'bg-surface-raised text-content ring-1 ring-surface-border lg:sidebar-collapsed:bg-accent lg:sidebar-collapsed:text-white lg:sidebar-collapsed:shadow-sm lg:sidebar-collapsed:ring-0'
+                  : 'text-content-muted hover:bg-surface-overlay/70 hover:text-content lg:sidebar-collapsed:text-content lg:sidebar-collapsed:hover:bg-surface-overlay'
               }`}
             >
               <Icon
-                className={`h-[18px] w-[18px] shrink-0 ${active ? 'text-accent' : 'text-content-subtle group-hover:text-content-muted'}`}
-                strokeWidth={1.75}
+                className={`h-[18px] w-[18px] shrink-0 transition-transform lg:sidebar-collapsed:h-[22px] lg:sidebar-collapsed:w-[22px] lg:sidebar-collapsed:group-hover:scale-110 ${
+                  active
+                    ? 'text-accent lg:sidebar-collapsed:text-white'
+                    : 'text-content-subtle group-hover:text-content-muted lg:sidebar-collapsed:text-content-muted lg:sidebar-collapsed:group-hover:text-content'
+                }`}
+                strokeWidth={active ? 2 : 1.75}
                 aria-hidden="true"
               />
-              {label}
+              <span className="lg:sidebar-collapsed:sr-only">{label}</span>
               {dotted === href ? (
-                <span className="ml-auto h-2 w-2 rounded-full bg-accent" aria-label="New updates" />
+                <span
+                  className="ml-auto h-2 w-2 rounded-full bg-accent lg:sidebar-collapsed:absolute lg:sidebar-collapsed:right-1.5 lg:sidebar-collapsed:top-1.5 lg:sidebar-collapsed:ml-0 lg:sidebar-collapsed:ring-2 lg:sidebar-collapsed:ring-surface"
+                  aria-label="New updates"
+                />
               ) : null}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute left-full top-1/2 z-30 ml-3 hidden -translate-y-1/2 whitespace-nowrap rounded-lg bg-content px-2.5 py-1.5 text-caption font-medium text-surface shadow-float lg:sidebar-collapsed:group-hover:block lg:sidebar-collapsed:group-focus-visible:block"
+              >
+                {label}
+              </span>
             </Link>
           </li>
         );
@@ -257,23 +329,28 @@ function AccountMenu({ pathname }: { pathname: string }) {
       ]}
       trigger={
         <span
-          className={`flex w-full items-center gap-3 rounded-control px-3 py-2.5 transition-colors hover:bg-surface-overlay/70 ${
+          title={user.name}
+          className={`flex w-full items-center gap-3 rounded-control px-3 py-2.5 transition-colors hover:bg-surface-overlay/70 lg:sidebar-collapsed:justify-center lg:sidebar-collapsed:px-0 ${
             pathname === '/account' ? 'bg-surface-raised ring-1 ring-surface-border' : ''
           }`}
         >
           <span
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-overlay text-meta font-semibold text-content-muted"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-overlay text-meta font-semibold text-content-muted lg:sidebar-collapsed:h-9 lg:sidebar-collapsed:w-9 lg:sidebar-collapsed:bg-accent/15 lg:sidebar-collapsed:text-accent"
             aria-hidden="true"
           >
             {initials || '?'}
           </span>
-          <span className="min-w-0 flex-1">
+          <span className="min-w-0 flex-1 lg:sidebar-collapsed:hidden">
             <span className="block truncate text-callout font-medium text-content">{user.name}</span>
             <span className="block truncate text-caption text-content-subtle">
               {USER_REGION_LABELS[user.region]} · {user.isAdmin ? 'Admin' : 'Member'}
             </span>
           </span>
-          <ChevronsUpDown className="h-4 w-4 shrink-0 text-content-subtle" strokeWidth={1.75} aria-hidden="true" />
+          <ChevronsUpDown
+            className="h-4 w-4 shrink-0 text-content-subtle lg:sidebar-collapsed:hidden"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
         </span>
       }
     />

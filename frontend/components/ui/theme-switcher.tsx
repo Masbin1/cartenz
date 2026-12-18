@@ -20,7 +20,7 @@ export function ThemeSwitcher({ className = '' }: { className?: string }) {
     <div
       role="radiogroup"
       aria-label="Appearance"
-      className={`grid grid-cols-3 gap-0.5 rounded-control bg-surface-overlay/70 p-0.5 ${className}`}
+      className={`grid grid-cols-3 gap-0.5 rounded-control bg-surface-overlay/70 p-0.5 lg:sidebar-collapsed:grid-cols-1 ${className}`}
     >
       {OPTIONS.map(({ value, label, icon: Icon }) => {
         const selected = preference === value;
@@ -31,6 +31,7 @@ export function ThemeSwitcher({ className = '' }: { className?: string }) {
             role="radio"
             aria-checked={selected}
             title={value === 'system' ? 'Follow the system setting' : `${label} mode`}
+            aria-label={label}
             onClick={() => setPreference(value)}
             className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-caption font-medium transition-colors ${
               selected
@@ -38,8 +39,12 @@ export function ThemeSwitcher({ className = '' }: { className?: string }) {
                 : 'text-content-subtle hover:text-content'
             }`}
           >
-            <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-            {label}
+            <Icon
+              className="h-3.5 w-3.5 shrink-0 lg:sidebar-collapsed:h-4 lg:sidebar-collapsed:w-4"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <span className="lg:sidebar-collapsed:sr-only">{label}</span>
           </button>
         );
       })}

@@ -14,6 +14,8 @@ import type { Config } from 'tailwindcss';
  */
 const token = (name: string) => `rgb(var(--${name}) / <alpha-value>)`;
 
+import plugin from 'tailwindcss/plugin';
+
 const config: Config = {
   content: ['./app/**/*.{ts,tsx}', './components/**/*.{ts,tsx}'],
   theme: {
@@ -118,7 +120,13 @@ const config: Config = {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // The desktop sidebar's collapsed state lives on <html data-sidebar>, set
+    // before first paint by THEME_INIT_SCRIPT, so the layout never jumps.
+    plugin(({ addVariant }) => {
+      addVariant('sidebar-collapsed', 'html[data-sidebar="collapsed"] &');
+    }),
+  ],
 };
 
 export default config;

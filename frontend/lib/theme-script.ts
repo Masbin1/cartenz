@@ -9,4 +9,6 @@ export const THEME_STORAGE_KEY = 'cartenz.theme';
  * light on load. Kept tiny and dependency-free; it mirrors readPreference and
  * applyPreference in lib/theme.ts.
  */
-export const THEME_INIT_SCRIPT = `try{var t=localStorage.getItem('${THEME_STORAGE_KEY}');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}`;
+export const SIDEBAR_STORAGE_KEY = 'cartenz.sidebar';
+
+export const THEME_INIT_SCRIPT = `try{var t=localStorage.getItem('${THEME_STORAGE_KEY}');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;if(localStorage.getItem('${SIDEBAR_STORAGE_KEY}')==='collapsed')document.documentElement.dataset.sidebar='collapsed'}catch(e){}`;
