@@ -115,7 +115,7 @@ describe('the Odoo Online record surface', () => {
       const calls: unknown[][] = [];
       global.fetch = jest.fn(async (_endpoint: string, init: { body: string }) => {
         calls.push((JSON.parse(init.body) as { params: { args: unknown[] } }).params.args);
-        return { ok: true, json: async () => ({ result }) } as unknown as Response;
+        return { ok: true, status: 200, text: async () => JSON.stringify({ result }) } as unknown as Response;
       }) as unknown as typeof fetch;
       return { client: new OdooOnlineClient(), calls };
     };

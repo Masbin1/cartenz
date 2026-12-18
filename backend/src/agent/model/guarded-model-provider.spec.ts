@@ -382,6 +382,52 @@ describe('GuardedModelProvider', () => {
       expect(realCalls).toBe(2);
       expect(inner.toolResultsReceived[2].status).toBe('denied');
     });
+    it('lets the same read run again after a state-changing call (task_322264)', async () => {
+      let realCalls = 0;
+      inner.scriptedCalls = [
+        { name: 'browser_snapshot', args: {} },
+        { name: 'browser_snapshot', args: {} },
+        { name: 'browser_click', args: { ref: 'e12' } },
+        { name: 'browser_snapshot', args: {} },
+        { name: 'browser_snapshot', args: {} },
+      ];
+
+      await guarded.runToolLoop({
+        system: 'You are an agent.',
+        parts: [{ label: 'Request', content: 'Test the form' }],
+        tools: [],
+        execute: async () => {
+          realCalls += 1;
+          return { result: { snapshot: '- button [ref=e12]' } };
+        },
+        maxSteps: 10,
+        maxToolCalls: 10,
+      });
+
+      expect(realCalls).toBe(5);
+      expect(inner.toolResultsReceived.every((r) => r.status !== 'denied')).toBe(true);
+      expect(inner.toolResultsReceived[3]._repeat_notice).toBeUndefined();
+    });
+
+    it('still refuses a 3rd identical read when nothing changed in between', async () => {
+      inner.scriptedCalls = [
+        { name: 'browser_snapshot', args: {} },
+        { name: 'odoo_search_records', args: { model: 'x' } },
+        { name: 'browser_snapshot', args: {} },
+        { name: 'browser_snapshot', args: {} },
+      ];
+
+      await guarded.runToolLoop({
+        system: 'You are an agent.',
+        parts: [{ label: 'Request', content: 'Look' }],
+        tools: [],
+        execute: async () => ({ result: { snapshot: '-' } }),
+        maxSteps: 10,
+        maxToolCalls: 10,
+      });
+
+      expect(inner.toolResultsReceived[3].status).toBe('denied');
+    });
   });
 
   describe('zero-result search_code streak (task_878534)', () => {

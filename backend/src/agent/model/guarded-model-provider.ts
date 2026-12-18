@@ -12,6 +12,29 @@ import type {
 } from './model-provider.interface';
 
 /**
+ * Tools whose call changes what a later read would return. Each one resets the
+ * repeated-call guard, so re-reading after acting is never mistaken for a loop.
+ * A loop of identical state-changing calls is still bounded by the step and
+ * tool-call budgets.
+ */
+const STATE_CHANGING_TOOLS: ReadonlySet<string> = new Set([
+  'browser_click',
+  'browser_type',
+  'browser_navigate',
+  'odoo_create_records',
+  'odoo_update_records',
+  'odoo_create_field',
+  'odoo_create_model',
+  'odoo_add_field_to_view',
+  'create_file',
+  'edit_file',
+  'update_file',
+  'delete_file',
+  'git_pull',
+  'git_branch',
+]);
+
+/**
  * Wraps a provider so that the AI data boundary cannot be bypassed (ADR-020).
  *
  * Everything on the way out is filtered: the system prompt, every prompt part,
@@ -119,6 +142,16 @@ export class GuardedModelProvider implements ModelProvider {
       args: Record<string, unknown>,
     ): Promise<ToolCallOutcome> => {
       const signature = `${name}::${stableStringify(args ?? {})}`;
+
+      // A call that changes state - a click, a navigation, a record write, a
+      // file edit - makes every earlier read stale, so the same read after it
+      // is a genuine new look, not a loop (task_322264: `browser_snapshot`
+      // takes no arguments, so every snapshot after the 2nd was refused while
+      // the model was clicking through a UI test, and the run went blind).
+      if (STATE_CHANGING_TOOLS.has(name)) {
+        callCounts.clear();
+      }
+
       const priorCount = callCounts.get(signature) ?? 0;
       callCounts.set(signature, priorCount + 1);
 

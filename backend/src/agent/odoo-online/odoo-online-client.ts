@@ -97,6 +97,36 @@ interface JsonRpcResponse {
 
 const REQUEST_TIMEOUT_MS = 30_000;
 
+/** Attempts per JSON-RPC call when Odoo answers with a transient failure. */
+const MAX_ATTEMPTS = 4;
+
+/** HTTP statuses that mean "try again shortly", not "your request is wrong". */
+const TRANSIENT_STATUSES = new Set([429, 502, 503, 504]);
+
+/**
+ * `execute_kw` methods that read only, so repeating one after an ambiguous
+ * failure cannot change anything on the instance.
+ */
+const IDEMPOTENT_METHODS = new Set([
+  'search_read',
+  'search_count',
+  'read_group',
+  'read',
+  'fields_get',
+  'check_access_rights',
+]);
+
+/** A failure worth retrying: Odoo (or its proxy) did not answer with JSON-RPC. */
+class TransientOdooError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = 'TransientOdooError';
+  }
+}
+
 /**
  * The Odoo Online JSON-RPC client.
  *
@@ -682,6 +712,43 @@ export class OdooOnlineClient {
       params: { service, method, args },
     };
 
+    const retriable = service === 'common' || IDEMPOTENT_METHODS.has(String(args[4]));
+
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await this.attempt(endpoint, payload, service, method);
+      } catch (error) {
+        if (!(error instanceof TransientOdooError)) throw error;
+        // A write is retried only when Odoo said outright it did not process it
+        // (429); a 502, an HTML error page or a dropped connection may follow a
+        // write that landed, and repeating a `create` would duplicate records.
+        const mayRetry = retriable || error.status === 429;
+        if (!mayRetry || attempt >= MAX_ATTEMPTS) {
+          const message =
+            error.message + (attempt > 1 ? ` (gave up after ${attempt} attempts)` : '');
+          this.logger.warn(`Odoo Online ${service}.${method} failed: ${message}`);
+          throw new OdooRpcError(message, error.status);
+        }
+        const delay = this.retryBaseDelayMs * 2 ** (attempt - 1) * (1 + Math.random());
+        this.logger.warn(
+          `Odoo Online ${service}.${method}: ${error.message}; retrying in ${Math.round(delay)}ms ` +
+            `(attempt ${attempt + 1} of ${MAX_ATTEMPTS})`,
+        );
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+    }
+  }
+
+  /** Base backoff between retries; tests set it to 0. */
+  retryBaseDelayMs = 1_000;
+
+  /** One POST. Throws `TransientOdooError` when Odoo did not answer with JSON-RPC. */
+  private async attempt(
+    endpoint: string,
+    payload: Record<string, unknown>,
+    service: string,
+    method: string,
+  ): Promise<unknown> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
@@ -696,7 +763,27 @@ export class OdooOnlineClient {
         signal: controller.signal,
       });
 
-      const body = (await response.json()) as JsonRpcResponse;
+      // task_322264: under a burst of parallel calls odoo.com answers some of
+      // them with an HTML page (rate limiting / proxy error) instead of
+      // JSON-RPC. Parsing that blindly surfaced as "Unexpected token '<'",
+      // which hid the HTTP status and was never retried.
+      const text = await response.text();
+      let body: JsonRpcResponse;
+      try {
+        body = JSON.parse(text) as JsonRpcResponse;
+      } catch {
+        const title = /<title>([^<]*)<\/title>/i.exec(text)?.[1]?.trim();
+        throw new TransientOdooError(
+          `Odoo Online answered HTTP ${response.status} with a non-JSON page` +
+            (title ? ` ("${title.slice(0, 80)}")` : '') +
+            (response.status === 429 ? ' - rate limited' : ''),
+          response.status,
+        );
+      }
+
+      if (!body.error && TRANSIENT_STATUSES.has(response.status)) {
+        throw new TransientOdooError(`Odoo Online answered HTTP ${response.status}`, response.status);
+      }
 
       if (!response.ok || body.error) {
         const detail =
@@ -707,11 +794,11 @@ export class OdooOnlineClient {
 
       return body.result;
     } catch (error) {
-      if (error instanceof OdooRpcError) throw error;
+      if (error instanceof OdooRpcError || error instanceof TransientOdooError) throw error;
       if ((error as Error).name === 'AbortError') {
         throw new OdooRpcError(`the Odoo Online request timed out after ${REQUEST_TIMEOUT_MS}ms`);
       }
-      throw new OdooRpcError(`could not reach Odoo Online: ${(error as Error).message}`);
+      throw new TransientOdooError(`could not reach Odoo Online: ${(error as Error).message}`);
     } finally {
       clearTimeout(timer);
     }

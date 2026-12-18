@@ -50,7 +50,8 @@ describe('OdooOnlineClient', () => {
       const isError = value !== null && typeof value === 'object' && 'error' in value;
       return {
         ok: true,
-        json: async () => (isError ? value : { result: value }),
+        status: 200,
+        text: async () => JSON.stringify(isError ? value : { result: value }),
       } as unknown as Response;
     }) as unknown as typeof fetch;
 
@@ -273,7 +274,8 @@ describe('OdooOnlineClient.createModel', () => {
       const value = respond(call, calls.length - 1);
       return {
         ok: true,
-        json: async () => ({ result: value }),
+        status: 200,
+        text: async () => JSON.stringify({ result: value }),
       } as unknown as Response;
     }) as unknown as typeof fetch;
 
@@ -475,5 +477,83 @@ describe('OdooOnlineClient.createModel', () => {
         }
       ).call(credentials, 86, 'ir.model.data', 'create', [{}]),
     ).rejects.toThrow(/read-only/i);
+  });
+
+  describe('transient failures (task_322264)', () => {
+    const credentialsForRetry = {
+      url: 'https://vania-uat123.odoo.com',
+      db: 'vania-uat123',
+      login: 'agent@vania.id',
+      apiKey: 'k',
+    };
+    const html = (status: number) =>
+      ({
+        ok: false,
+        status,
+        text: async () => '<html><head><title>429 Too Many Requests</title></head></html>',
+      }) as unknown as Response;
+    const json = (result: unknown) =>
+      ({ ok: true, status: 200, text: async () => JSON.stringify({ result }) }) as unknown as Response;
+
+    const clientWithResponses = (responses: Response[]) => {
+      const fetchMock = jest.fn(async () => {
+        const next = responses.shift();
+        if (!next) throw new Error('no more scripted responses');
+        return next;
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const client = new OdooOnlineClient();
+      client.retryBaseDelayMs = 0;
+      return { client, fetchMock };
+    };
+
+    it('retries a read that got an HTML page, then returns the real result', async () => {
+      const { client, fetchMock } = clientWithResponses([html(429), html(502), json([{ id: 1 }])]);
+
+      const rows = await client.searchRecords(credentialsForRetry, 2, 'res.partner', [], ['name'], 10, 0);
+
+      expect(rows).toEqual([{ id: 1 }]);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    it('names the HTTP status instead of a JSON parse error when it gives up', async () => {
+      const { client, fetchMock } = clientWithResponses([html(429), html(429), html(429), html(429)]);
+
+      await expect(
+        client.searchRecords(credentialsForRetry, 2, 'res.partner', [], ['name'], 10, 0),
+      ).rejects.toThrow(/HTTP 429.*rate limited.*gave up after 4 attempts/);
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+    });
+
+    it('does not repeat a create after an ambiguous failure, which could duplicate records', async () => {
+      const { client, fetchMock } = clientWithResponses([html(502), json([7])]);
+
+      await expect(
+        client.createRecords(credentialsForRetry, 2, 'res.partner', [{ name: 'A' }]),
+      ).rejects.toThrow(/HTTP 502/);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('does repeat a create that Odoo refused with 429, since it was never processed', async () => {
+      const { client, fetchMock } = clientWithResponses([html(429), json([7])]);
+
+      expect(await client.createRecords(credentialsForRetry, 2, 'res.partner', [{ name: 'A' }])).toEqual([7]);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not retry a genuine Odoo error', async () => {
+      const { client, fetchMock } = clientWithResponses([
+        {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ error: { message: 'Access Denied' } }),
+        } as unknown as Response,
+      ]);
+
+      await expect(
+        client.searchRecords(credentialsForRetry, 2, 'res.partner', [], ['name'], 10, 0),
+      ).rejects.toThrow('Access Denied');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
   });
 });
