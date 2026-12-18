@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { WebSocket, WebSocketServer as WsServer } from 'ws';
-import type { Server } from 'node:http';
+import type { IncomingMessage, Server } from 'node:http';
+import type { Duplex } from 'node:stream';
 import { RedisService } from '../../core/redis/redis.service';
 import { TASK_EVENT_CHANNEL_PATTERN, taskIdFromChannel } from '../../core/redis/redis.constants';
 import { TokenService } from '../auth/token.service';
@@ -89,7 +90,15 @@ export class TaskEventsGateway implements OnModuleInit, OnModuleDestroy {
    * so that the API and the socket share one port and one reverse-proxy route.
    */
   attach(httpServer: Server, path = '/ws'): void {
-    this.server = new WsServer({ server: httpServer, path });
+    // noServer plus an exact-path upgrade listener, not `{ server, path }`:
+    // with `server`, ws answers every upgrade on another path with a 400,
+    // which would kill the browser stream on /ws/browser sharing this server.
+    const server = new WsServer({ noServer: true });
+    this.server = server;
+    httpServer.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+      if ((request.url ?? '').split('?')[0] !== path) return;
+      server.handleUpgrade(request, socket, head, (ws) => server.emit('connection', ws, request));
+    });
 
     this.server.on('connection', (socket, request) => {
       void this.onConnection(socket, request.url ?? '');

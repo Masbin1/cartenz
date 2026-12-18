@@ -1328,6 +1328,15 @@ export async function fetchBrowserFrame(projectId: string): Promise<string | nul
   return response.ok ? URL.createObjectURL(await response.blob()) : null;
 }
 
+/** WebSocket URL for a browser session's live stream (ADR-087), token attached. */
+export function browserStreamSocketUrl(projectId: string): string | null {
+  const token = tokenStore.access;
+  if (!token) return null;
+  const wsUrl = process.env.NEXT_PUBLIC_WS_URL ?? 'ws://localhost:4000/ws';
+  const base = wsUrl.replace(/\/ws\/?$/, '') + '/ws/browser';
+  return `${base}?projectId=${encodeURIComponent(projectId)}&token=${encodeURIComponent(token)}`;
+}
+
 /** WebSocket URL for the task event stream, with the access token attached. */
 export function taskEventSocketUrl(): string | null {
   const token = tokenStore.access;

@@ -11,7 +11,7 @@ import { and, eq } from 'drizzle-orm';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium, type BrowserContext, type Page } from 'playwright-core';
+import { chromium, type BrowserContext, type CDPSession, type Page } from 'playwright-core';
 import { APP_CONFIG } from '../../core/config/config.module';
 import type { AppConfig } from '../../core/config/configuration';
 import { DatabaseService } from '../../core/database/database.service';
@@ -32,6 +32,24 @@ const IDLE_MS = 30 * 60 * 1000;
  */
 const MAX_OPEN_SESSIONS = 2;
 const VIEWPORT = { width: 1280, height: 800 };
+/** JPEG quality of the live stream: high enough for Odoo's small text. */
+const SCREENCAST_QUALITY = 70;
+/**
+ * Bytes a viewer's socket may hold unsent before the next frame is withheld.
+ * Chromium sends a new frame only after the previous one is acknowledged, so
+ * delaying the acknowledgement until slow viewers drain is the flow control:
+ * a slow connection gets fewer, current frames instead of a growing backlog.
+ */
+const MAX_VIEWER_BACKLOG = 512 * 1024;
+
+/** One watcher of a session's live stream - in practice a portal WebSocket. */
+export interface FrameViewer {
+  frame(jpeg: Buffer): void;
+  url(url: string): void;
+  closed(reason: string): void;
+  /** Bytes queued for this viewer and not yet sent. */
+  backlog(): number;
+}
 
 interface Session {
   readonly context: BrowserContext;
@@ -41,6 +59,10 @@ interface Session {
   readonly port: number;
   readonly openedBy: string;
   lastUsed: number;
+  readonly viewers: Set<FrameViewer>;
+  /** The running screencast, while at least one viewer is attached. */
+  screencast: Promise<CDPSession> | null;
+  lastFrame: Buffer | null;
 }
 
 /**
@@ -117,6 +139,13 @@ export class BrowserSessionService implements OnModuleDestroy {
         isAllowedUrl(route.request().url(), host) ? route.continue() : route.abort('blockedbyclient'),
       );
       const page = context.pages()[0] ?? (await context.newPage());
+      const viewers = new Set<FrameViewer>();
+      // Navigations the agent makes are pushed to the viewers too, so the
+      // address bar follows the page whoever drove it.
+      page.on('framenavigated', (frame) => {
+        if (frame !== page.mainFrame()) return;
+        for (const viewer of viewers) viewer.url(page.url());
+      });
       // A popup would be a page nobody is watching; it is closed as it opens.
       context.on('page', (popup) => void popup.close());
       await page.goto(startUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 }).catch(() => undefined);
@@ -130,6 +159,9 @@ export class BrowserSessionService implements OnModuleDestroy {
         port,
         openedBy: user.userId,
         lastUsed: Date.now(),
+        viewers,
+        screencast: null,
+        lastFrame: null,
       });
       await this.advertise(projectId);
       this.logger.log(`Browser session opened for project ${projectId} by ${user.userId}`);
@@ -149,11 +181,48 @@ export class BrowserSessionService implements OnModuleDestroy {
     return session.page.screenshot({ type: 'jpeg', quality: 60, timeout: 10_000 });
   }
 
+  /**
+   * Attaches a viewer to the session's live stream (CDP screencast). Chromium
+   * pushes a frame only when the page repaints, so an idle page costs nothing
+   * and a change shows within a frame instead of on the next poll. Access is
+   * checked once here; the returned function detaches the viewer, and the
+   * screencast stops with the last one.
+   */
+  async watch(user: AuthenticatedUser, projectId: string, viewer: FrameViewer): Promise<() => void> {
+    await this.authz.requireProjectAccess(user, projectId);
+    const session = this.require(projectId);
+    session.lastUsed = Date.now();
+    session.viewers.add(viewer);
+    if (session.lastFrame) viewer.frame(session.lastFrame);
+    viewer.url(session.page.url());
+    try {
+      await this.startScreencast(session);
+    } catch (error) {
+      session.viewers.delete(viewer);
+      throw error;
+    }
+    return () => {
+      if (!session.viewers.delete(viewer)) return;
+      if (session.viewers.size === 0) void this.stopScreencast(session);
+    };
+  }
+
+  /** An input from a socket whose access {@link watch} already checked. */
+  async inputFromViewer(projectId: string, input: BrowserInputDto) {
+    const session = this.require(projectId);
+    session.lastUsed = Date.now();
+    return this.apply(session, input);
+  }
+
   /** A person's own click or keystroke, forwarded to the page and not recorded. */
   async input(user: AuthenticatedUser, projectId: string, input: BrowserInputDto) {
     await this.authz.requireProjectAccess(user, projectId);
     const session = this.require(projectId);
     session.lastUsed = Date.now();
+    return this.apply(session, input);
+  }
+
+  private async apply(session: Session, input: BrowserInputDto) {
     const { page } = session;
 
     switch (input.type) {
@@ -200,6 +269,50 @@ export class BrowserSessionService implements OnModuleDestroy {
     await Promise.allSettled([...this.sessions.keys()].map((id) => this.closeSession(id)));
   }
 
+  private startScreencast(session: Session): Promise<CDPSession> {
+    if (session.screencast) return session.screencast;
+    const started = (async () => {
+      const cdp = await session.context.newCDPSession(session.page);
+      cdp.on('Page.screencastFrame', ({ data, sessionId }) => {
+        const jpeg = Buffer.from(data, 'base64');
+        session.lastFrame = jpeg;
+        for (const viewer of session.viewers) viewer.frame(jpeg);
+        const acknowledge = () => {
+          if (session.screencast !== started) return;
+          if ([...session.viewers].some((viewer) => viewer.backlog() > MAX_VIEWER_BACKLOG)) {
+            setTimeout(acknowledge, 25);
+            return;
+          }
+          void cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => undefined);
+        };
+        acknowledge();
+      });
+      await cdp.send('Page.startScreencast', {
+        format: 'jpeg',
+        quality: SCREENCAST_QUALITY,
+        maxWidth: VIEWPORT.width,
+        maxHeight: VIEWPORT.height,
+        everyNthFrame: 1,
+      });
+      return cdp;
+    })();
+    session.screencast = started;
+    started.catch(() => {
+      if (session.screencast === started) session.screencast = null;
+    });
+    return started;
+  }
+
+  private async stopScreencast(session: Session): Promise<void> {
+    const running = session.screencast;
+    session.screencast = null;
+    if (!running) return;
+    const cdp = await running.catch(() => null);
+    if (!cdp) return;
+    await cdp.send('Page.stopScreencast').catch(() => undefined);
+    await cdp.detach().catch(() => undefined);
+  }
+
   private require(projectId: string): Session {
     const session = this.sessions.get(projectId);
     if (!session) throw new NotFoundException('No browser session is open for this project.');
@@ -222,6 +335,9 @@ export class BrowserSessionService implements OnModuleDestroy {
     const session = this.sessions.get(projectId);
     if (!session) return;
     this.sessions.delete(projectId);
+    for (const viewer of session.viewers) viewer.closed('The browser session was closed.');
+    session.viewers.clear();
+    await this.stopScreencast(session);
     await this.redis.client.del(browserSessionKey(projectId)).catch(() => undefined);
     await session.context.close().catch(() => undefined);
     rmSync(session.profileDir, { recursive: true, force: true });
@@ -231,6 +347,13 @@ export class BrowserSessionService implements OnModuleDestroy {
   private async closeIdle(): Promise<void> {
     const now = Date.now();
     for (const [projectId, session] of this.sessions) {
+      // Someone watching the stream is using the session even when they do
+      // not click: the screenshot poll used to refresh this on every frame.
+      if (session.viewers.size > 0) {
+        session.lastUsed = now;
+        await this.advertise(projectId).catch(() => undefined);
+        continue;
+      }
       if (now - session.lastUsed > IDLE_MS) await this.closeSession(projectId);
     }
   }

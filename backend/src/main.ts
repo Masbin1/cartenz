@@ -9,6 +9,7 @@ import { APP_CONFIG } from './core/config/config.module';
 import type { AppConfig } from './core/config/configuration';
 import { AllExceptionsFilter } from './core/http/all-exceptions.filter';
 import { TaskEventsGateway } from './modules/realtime/task-events.gateway';
+import { BrowserStreamGateway } from './modules/browser/browser-stream.gateway';
 
 /**
  * API entry point.
@@ -74,8 +75,16 @@ async function bootstrap(): Promise<void> {
 
   // The WebSocket server shares the HTTP server, so one port and one proxy
   // route serve both REST and realtime.
+  const httpServer = app.getHttpServer() as Server;
   const gateway = app.get(TaskEventsGateway);
-  gateway.attach(app.getHttpServer() as Server, '/ws');
+  gateway.attach(httpServer, '/ws');
+  app.get(BrowserStreamGateway).attach(httpServer, '/ws/browser');
+  // Each gateway answers only its own path; anything else is refused here
+  // rather than left hanging open.
+  httpServer.on('upgrade', (request, socket) => {
+    const path = (request.url ?? '').split('?')[0];
+    if (path !== '/ws' && path !== '/ws/browser') socket.destroy();
+  });
 
   logger.log(`API listening on http://${config.api.host}:${config.api.port}/api/v1`);
   logger.log(`Environment: ${config.env}; AI provider: ${config.ai.provider}`);

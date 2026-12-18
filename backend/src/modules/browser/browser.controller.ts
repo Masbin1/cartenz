@@ -16,6 +16,7 @@ import { CurrentUser } from '../../core/http/current-user.decorator';
 import type { AuthenticatedUser } from '../../core/authz/authenticated-user';
 import { BrowserSessionService } from './browser-session.service';
 import { BrowserInputDto } from './browser-input.dto';
+import { BrowserStreamGateway } from './browser-stream.gateway';
 
 /** The in-portal Odoo Online browser (ADR-087). Access is checked in the service. */
 @Controller('projects')
@@ -62,6 +63,7 @@ export class BrowserController {
 
 @Module({
   controllers: [BrowserController],
-  providers: [BrowserSessionService],
+  providers: [BrowserSessionService, BrowserStreamGateway],
+  exports: [BrowserStreamGateway],
 })
 export class BrowserModule {}

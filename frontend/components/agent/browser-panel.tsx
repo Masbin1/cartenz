@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { ArrowLeft, ArrowRight, ExternalLink, Globe, Power, RotateCw, X } from 'lucide-react';
-import { ApiError, api, fetchBrowserFrame } from '@/lib/api';
+import { ApiError, api, browserStreamSocketUrl, fetchBrowserFrame } from '@/lib/api';
 import type { BrowserInput, BrowserSessionState } from '@/lib/types';
 
 /** The server renders at this size; clicks are scaled from the shown frame to it. */
@@ -13,6 +13,9 @@ const VIEWPORT = { width: 1280, height: 800 };
 const FRAME_MS = 300;
 const HIDDEN_FRAME_MS = 3000;
 const AFTER_INPUT_MS = [0, 120, 350, 800];
+/** Stream reconnect backoff, and how many failures before polling takes over. */
+const STREAM_RETRY_MS = [500, 1000, 2000, 4000];
+const STREAM_GIVE_UP = 4;
 
 /**
  * A browser beside the agent workspace.
@@ -109,13 +112,106 @@ function SessionBrowser({ projectId, onClose }: { projectId: string; onClose: ()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
+  // The live stream (CDP screencast over /ws/browser): frames are pushed as
+  // Chromium repaints and inputs go back over the same socket. While it is
+  // up, polling is off; if it cannot be held, polling takes over as before.
+  const socketRef = useRef<WebSocket | null>(null);
+  const [streaming, setStreaming] = useState(false);
+  const [streamFailed, setStreamFailed] = useState(false);
+  // Frames decoded off the main thread and drawn only once per animation
+  // frame: a burst of frames never queues paints, the newest one wins.
+  const pendingFrame = useRef<Blob | null>(null);
+  const paintScheduled = useRef(false);
+
+  const showBlob = useCallback((blob: Blob) => {
+    pendingFrame.current = blob;
+    if (paintScheduled.current) return;
+    paintScheduled.current = true;
+    requestAnimationFrame(() => {
+      paintScheduled.current = false;
+      const next = pendingFrame.current;
+      pendingFrame.current = null;
+      if (!next) return;
+      const url = URL.createObjectURL(next);
+      const previous = currentFrameUrl.current;
+      currentFrameUrl.current = url;
+      setFrame(url);
+      if (previous) URL.revokeObjectURL(previous);
+    });
+  }, []);
+
+  // A new session gets a fresh attempt at the stream.
+  useEffect(() => {
+    if (!state?.open) setStreamFailed(false);
+  }, [state?.open]);
+
+  useEffect(() => {
+    if (!state?.open || streamFailed) return;
+    let alive = true;
+    let failures = 0;
+    let retry: number | undefined;
+    const connect = () => {
+      const url = browserStreamSocketUrl(projectId);
+      if (!url) {
+        setStreamFailed(true);
+        return;
+      }
+      const socket = new WebSocket(url);
+      socket.binaryType = 'blob';
+      socketRef.current = socket;
+      socket.onopen = () => {
+        failures = 0;
+        setStreaming(true);
+      };
+      socket.onmessage = (event) => {
+        if (event.data instanceof Blob) {
+          showBlob(event.data);
+          return;
+        }
+        try {
+          const message = JSON.parse(String(event.data)) as { type: string; url?: string; message?: string };
+          if (message.type === 'url' && message.url) setDraft(message.url);
+          else if (message.type === 'ack') setError(null);
+          else if (message.type === 'error' && message.message) setError(message.message);
+        } catch {
+          /* ignore */
+        }
+      };
+      socket.onclose = (event) => {
+        if (socketRef.current === socket) socketRef.current = null;
+        setStreaming(false);
+        if (!alive) return;
+        // The session itself is gone: re-read state instead of reconnecting.
+        if (event.code === 4410 || event.code === 4404) {
+          void load();
+          return;
+        }
+        failures += 1;
+        if (failures >= STREAM_GIVE_UP) {
+          setStreamFailed(true);
+          return;
+        }
+        retry = window.setTimeout(connect, STREAM_RETRY_MS[Math.min(failures - 1, STREAM_RETRY_MS.length - 1)]);
+      };
+    };
+    connect();
+    return () => {
+      alive = false;
+      window.clearTimeout(retry);
+      const socket = socketRef.current;
+      socketRef.current = null;
+      socket?.close();
+      setStreaming(false);
+    };
+  }, [projectId, state?.open, streamFailed, load, showBlob]);
+
   // Poll frames while a session is open, as a floor - every input below also
   // fetches its own frame the instant the server confirms it, so a click feels
   // immediate instead of waiting out the rest of this interval. ponytail: 1 fps
   // JPEG polling, upgrade to a CDP screencast over the WebSocket if people
   // still find it choppy.
   useEffect(() => {
-    if (!state?.open) return;
+    if (!state?.open || streaming) return;
     let alive = true;
     const tick = async () => {
       const ok = await fetchFrame();
@@ -134,12 +230,20 @@ function SessionBrowser({ projectId, onClose }: { projectId: string; onClose: ()
     return () => {
       alive = false;
       window.clearTimeout(timer);
+    };
+  }, [projectId, state?.open, streaming, load, fetchFrame]);
+
+  // The frame on screen is released only when the session view goes away, not
+  // when the frame source switches between stream and poll.
+  useEffect(
+    () => () => {
       if (currentFrameUrl.current) {
         URL.revokeObjectURL(currentFrameUrl.current);
         currentFrameUrl.current = null;
       }
-    };
-  }, [projectId, state?.open, load, fetchFrame]);
+    },
+    [],
+  );
 
   // Inputs are sent one after another: fired concurrently, fast typing could
   // reach the page out of order ("hlelo").
@@ -148,6 +252,13 @@ function SessionBrowser({ projectId, onClose }: { projectId: string; onClose: ()
   useEffect(() => () => burstTimers.current.forEach((id) => window.clearTimeout(id)), []);
 
   const send = (input: BrowserInput) => {
+    // On the stream, the input rides the socket (ordered server-side) and the
+    // resulting repaint arrives by itself - no frame fetches needed.
+    const socket = socketRef.current;
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: 'input', input }));
+      return Promise.resolve();
+    }
     const run = async () => {
       try {
         const result = await api.projects.browserInput(projectId, input);
