@@ -7,7 +7,12 @@ import type { BrowserInput, BrowserSessionState } from '@/lib/types';
 
 /** The server renders at this size; clicks are scaled from the shown frame to it. */
 const VIEWPORT = { width: 1280, height: 800 };
-const FRAME_MS = 1000;
+// Idle poll floor while the tab is visible, and the follow-up frames fetched
+// after every input: Odoo repaints asynchronously (RPC, then render), so the
+// frame taken the instant the click returns usually still shows the old page.
+const FRAME_MS = 300;
+const HIDDEN_FRAME_MS = 3000;
+const AFTER_INPUT_MS = [0, 120, 350, 800];
 
 /**
  * A browser beside the agent workspace.
@@ -77,8 +82,14 @@ function SessionBrowser({ projectId, onClose }: { projectId: string; onClose: ()
     void load();
   }, [load]);
 
+  // Set when an input asks for a frame while one is already in flight, so a
+  // fresh frame follows as soon as that one lands instead of being skipped.
+  const refetchQueued = useRef(false);
   const fetchFrame = useCallback(async (): Promise<boolean> => {
-    if (fetchInFlight.current) return true;
+    if (fetchInFlight.current) {
+      refetchQueued.current = true;
+      return true;
+    }
     fetchInFlight.current = true;
     try {
       const next = await fetchBrowserFrame(projectId).catch(() => null);
@@ -90,7 +101,12 @@ function SessionBrowser({ projectId, onClose }: { projectId: string; onClose: ()
       return true;
     } finally {
       fetchInFlight.current = false;
+      if (refetchQueued.current) {
+        refetchQueued.current = false;
+        void fetchFrame();
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
   // Poll frames while a session is open, as a floor - every input below also
@@ -105,11 +121,19 @@ function SessionBrowser({ projectId, onClose }: { projectId: string; onClose: ()
       const ok = await fetchFrame();
       if (alive && !ok) void load();
     };
-    void tick();
-    const timer = window.setInterval(() => void tick(), FRAME_MS);
+    // A self-scheduling loop rather than setInterval: the next frame is asked
+    // for only after the previous one landed, so a slow frame never stacks
+    // requests, and a hidden tab drops to a slow poll.
+    let timer: number | undefined;
+    const loop = async () => {
+      await tick();
+      if (!alive) return;
+      timer = window.setTimeout(() => void loop(), document.hidden ? HIDDEN_FRAME_MS : FRAME_MS);
+    };
+    void loop();
     return () => {
       alive = false;
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
       if (currentFrameUrl.current) {
         URL.revokeObjectURL(currentFrameUrl.current);
         currentFrameUrl.current = null;
@@ -117,18 +141,29 @@ function SessionBrowser({ projectId, onClose }: { projectId: string; onClose: ()
     };
   }, [projectId, state?.open, load, fetchFrame]);
 
-  const send = async (input: BrowserInput) => {
-    try {
-      const result = await api.projects.browserInput(projectId, input);
-      if (input.type !== 'type' && input.type !== 'key') setDraft(result.url);
-      setError(null);
-      // The page already changed server-side; show that now rather than
-      // waiting up to FRAME_MS for the next scheduled poll.
-      void fetchFrame();
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'The browser did not accept that.');
-      if (caught instanceof ApiError && caught.status === 404) void load();
-    }
+  // Inputs are sent one after another: fired concurrently, fast typing could
+  // reach the page out of order ("hlelo").
+  const inputQueue = useRef<Promise<void>>(Promise.resolve());
+  const burstTimers = useRef<number[]>([]);
+  useEffect(() => () => burstTimers.current.forEach((id) => window.clearTimeout(id)), []);
+
+  const send = (input: BrowserInput) => {
+    const run = async () => {
+      try {
+        const result = await api.projects.browserInput(projectId, input);
+        if (input.type !== 'type' && input.type !== 'key') setDraft(result.url);
+        setError(null);
+        // The page changed server-side but may still be repainting; take a
+        // short burst of frames so the result shows as soon as it renders.
+        burstTimers.current.forEach((id) => window.clearTimeout(id));
+        burstTimers.current = AFTER_INPUT_MS.map((ms) => window.setTimeout(() => void fetchFrame(), ms));
+      } catch (caught) {
+        setError(caught instanceof ApiError ? caught.message : 'The browser did not accept that.');
+        if (caught instanceof ApiError && caught.status === 404) void load();
+      }
+    };
+    inputQueue.current = inputQueue.current.then(run);
+    return inputQueue.current;
   };
 
   // A native listener, not JSX's onWheel: React registers wheel as a passive
@@ -139,12 +174,28 @@ function SessionBrowser({ projectId, onClose }: { projectId: string; onClose: ()
   useEffect(() => {
     const node = imageRef.current;
     if (!node) return;
+    // A trackpad fires dozens of wheel events a second; now that inputs are
+    // queued in order, sending each one would build a backlog the page works
+    // through long after the gesture ends. Sum them and send one scroll per
+    // short window instead.
+    let pending = 0;
+    let flush: number | undefined;
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
-      void send({ type: 'scroll', dy: Math.round(event.deltaY) });
+      pending += event.deltaY;
+      if (flush !== undefined) return;
+      flush = window.setTimeout(() => {
+        flush = undefined;
+        const dy = Math.round(pending);
+        pending = 0;
+        if (dy) void send({ type: 'scroll', dy });
+      }, 60);
     };
     node.addEventListener('wheel', onWheel, { passive: false });
-    return () => node.removeEventListener('wheel', onWheel);
+    return () => {
+      node.removeEventListener('wheel', onWheel);
+      window.clearTimeout(flush);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [frame]);
 
