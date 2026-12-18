@@ -49,6 +49,13 @@ import type {
  * lists are kept in step by hand; the fields that matter and cannot be guessed
  * are `baseUrl` and `structuredOutputs`, and both are copied exactly.
  */
+/**
+ * The Odoo series a version can be registered for. Mirrors ODOO_VERSIONS in
+ * backend/src/core/enums.ts, which the server validates against: offering a
+ * series the server refuses only moves the error to the Save button.
+ */
+const REGISTRABLE_ODOO_VERSIONS = ['19.0', '20.0'] as const;
+
 const PRESETS: ModelProviderPreset[] = [
   {
     id: 'hermes',
@@ -188,7 +195,7 @@ export default function SettingsPage() {
   const [versions, setVersions] = useState<OdooVersionRepository[] | null>(null);
   const [addingVersion, setAddingVersion] = useState(false);
   const [versionForm, setVersionForm] = useState({
-    version: '19.0',
+    version: REGISTRABLE_ODOO_VERSIONS[REGISTRABLE_ODOO_VERSIONS.length - 1],
     basePath: '',
     enterprisePath: '',
     description: '',
@@ -279,6 +286,15 @@ export default function SettingsPage() {
    * path that is not there, and a duplicate version, so both mistakes are
    * reported here rather than at the first project that uses the version.
    */
+  /** Opens the form on the newest series not yet registered. */
+  const openAddVersion = () => {
+    const free = REGISTRABLE_ODOO_VERSIONS.filter(
+      (version) => !(versions ?? []).some((row) => row.version === version),
+    );
+    setVersionForm((form) => ({ ...form, version: free[free.length - 1] ?? form.version }));
+    setAddingVersion(true);
+  };
+
   const addVersion = async () => {
     setVersionBusy(true);
     setError(null);
@@ -292,7 +308,12 @@ export default function SettingsPage() {
       });
       await load();
       setAddingVersion(false);
-      setVersionForm({ version: '19.0', basePath: '', enterprisePath: '', description: '' });
+      setVersionForm({
+        version: REGISTRABLE_ODOO_VERSIONS[REGISTRABLE_ODOO_VERSIONS.length - 1],
+        basePath: '',
+        enterprisePath: '',
+        description: '',
+      });
       setNotice(`Odoo ${versionForm.version} was registered.`);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'The version could not be saved.');
@@ -1089,10 +1110,15 @@ export default function SettingsPage() {
               description="One full checkout per version. A project on a listed version is generated against that source, with its database copied from the version's full-installation template."
               className="scroll-mt-24 lg:scroll-mt-10"
               actions={
-                canEdit && !addingVersion && (versions ?? []).length > 0 ? (
+                canEdit &&
+                !addingVersion &&
+                (versions ?? []).length > 0 &&
+                REGISTRABLE_ODOO_VERSIONS.some(
+                  (version) => !(versions ?? []).some((row) => row.version === version),
+                ) ? (
                   <button
                     type="button"
-                    onClick={() => setAddingVersion(true)}
+                    onClick={openAddVersion}
                     disabled={versionBusy}
                     className="btn-secondary btn-sm"
                   >
@@ -1114,7 +1140,7 @@ export default function SettingsPage() {
                         canEdit ? (
                           <button
                             type="button"
-                            onClick={() => setAddingVersion(true)}
+                            onClick={openAddVersion}
                             disabled={versionBusy}
                             className="btn-secondary"
                           >
@@ -1203,7 +1229,11 @@ export default function SettingsPage() {
                           disabled={versionBusy}
                           className="field-input"
                         >
-                          {['15.0', '16.0', '17.0', '18.0', '19.0'].map((version) => (
+                          {/* The series the server accepts (ODOO_VERSIONS in core/enums.ts),
+                              minus any already in the catalogue: the server refuses a duplicate. */}
+                          {REGISTRABLE_ODOO_VERSIONS.filter(
+                            (version) => !(versions ?? []).some((row) => row.version === version),
+                          ).map((version) => (
                             <option key={version} value={version}>
                               Odoo {version}
                             </option>
