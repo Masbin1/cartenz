@@ -813,9 +813,19 @@ export class AgentWorkflow {
       // confirmation it could never receive) has done reading and calculation
       // the person needs in order to re-prompt. The settlement report uses the
       // stored answer as its body, so it reaches the thread with the failure.
+      //
+      // A run that wrote nothing but reported something - a QA pass that
+      // stopped at a precondition, an audit, a run cut short by the step
+      // budget - settles as a delivered report, not a failure (task_19049:
+      // a correct "BLOCKED: Cascade must run first" was shown as Failed).
+      // The report says plainly what was and was not done; the red badge is
+      // kept for a run that produced nothing at all.
       const partial = outcome.summary.trim();
       if (partial.length > 0) {
         await this.tasks.saveAnswer(snapshot.taskId, partial);
+        return this.tasks.transition(snapshot.taskId, 'implementing', 'testing', {
+          message: REPORT_ONLY_MESSAGE,
+        });
       }
       return this.tasks.transition(snapshot.taskId, 'implementing', 'failed', {
         failureReason:
@@ -883,11 +893,22 @@ export class AgentWorkflow {
       });
     }
 
+    // A run that wrote nothing delivered a report, not a change: there is
+    // nothing built to verify, and a second pass would only repeat the reads.
+    if (!(await this.changedTheInstance(snapshot))) {
+      return this.tasks.transition(snapshot.taskId, 'testing', 'completed', {
+        message: REPORT_ONLY_MESSAGE,
+      });
+    }
+
     const verification = await this.verifyOdooOnline(snapshot);
 
     await this.tasks.saveTestResults(snapshot.taskId, {
       passed: verification.status === 'passed' ? 1 : 0,
-      failed: verification.status === 'failed' ? 1 : 0,
+      // Not counted as a failed test: the reply would otherwise read "1 of 1
+      // test(s) failed" for a change Odoo accepted. The finding is kept on the
+      // suite and in the reply below.
+      failed: 0,
       skipped: verification.status === 'skipped' ? 1 : 0,
       suites: [{ name: 'Verification', status: verification.status, detail: verification.detail }],
       simulated: false,
@@ -895,22 +916,44 @@ export class AgentWorkflow {
 
     await this.narrate(snapshot, verification.narration);
 
-    // A genuine FAILED verdict means verification actually ran and found the
-    // built behaviour does not match the request - not that verification
-    // itself had trouble (that is `skipped`, handled separately in
-    // verifyOdooOnline, and never reaches this branch). This is the one case
-    // where testing fails an already-applied Odoo Online change: the writes
-    // happened and Odoo accepted them, but what they do is wrong, which is
-    // exactly the class of problem this whole step exists to catch.
+    // A FAILED verdict no longer fails the task (task_2978, task_322264): the
+    // writes happened and Odoo accepted them, and for a QA request the
+    // verdict is often about the module under test rather than about this
+    // run. The task completes and the reply carries the verification notes in
+    // full, so the person reads the finding instead of a red badge over a run
+    // that did its work.
     if (verification.status === 'failed') {
-      return this.tasks.transition(snapshot.taskId, 'testing', 'failed', {
-        failureReason: `Verification found a problem: ${verification.detail}`,
+      await this.tasks.appendAnswer(
+        snapshot.taskId,
+        `\n\n---\n\n${VERIFICATION_NOTES_HEADING}\n\n${verification.detail}`,
+      );
+      return this.tasks.transition(snapshot.taskId, 'testing', 'completed', {
+        message: VERIFICATION_NOTES_MESSAGE,
       });
     }
 
     return this.tasks.transition(snapshot.taskId, 'testing', 'completed', {
       message: 'The change was applied to the Odoo Online instance.',
     });
+  }
+
+  /**
+   * Whether this task's implementation actually wrote to the instance, read
+   * from the action log (the same tool list `implementOdooOnline` counts).
+   * A read error assumes it did, so verification still runs rather than being
+   * skipped on a guess.
+   */
+  private async changedTheInstance(snapshot: TaskExecutionSnapshot): Promise<boolean> {
+    try {
+      const actions = await this.tasks.loadPriorActions(snapshot.taskId, 10_000);
+      return actions.some((action) => CHANGING_ODOO_TOOLS.includes(action.toolName));
+    } catch (error) {
+      this.logger.warn(
+        `Could not read the actions of ${snapshot.reference}; verifying anyway: ` +
+          `${error instanceof Error ? error.message : String(error)}`,
+      );
+      return true;
+    }
   }
 
   /**
@@ -2562,6 +2605,15 @@ function toolAllowedInMode(tool: AnyToolDefinition, mode: ExecutionMode | null):
   return mode !== null && tool.modes.includes(mode);
 }
 
+/**
+ * Settlement lines for an Odoo Online run. `task-report.ts` localises them by
+ * pattern, so keep the wording in step with `localise()` there.
+ */
+export const REPORT_ONLY_MESSAGE = 'Report delivered; nothing was changed on the Odoo Online instance.';
+export const VERIFICATION_NOTES_MESSAGE =
+  'The change was applied to the Odoo Online instance; verification left notes to review.';
+export const VERIFICATION_NOTES_HEADING = '**Verification notes**';
+
 /** Re-exported so the worker can narrow on the status union. */
 export type { AgentTaskStatus };
 
@@ -2577,6 +2629,15 @@ export type { AgentTaskStatus };
  * path rather than an accident of the catch-all.
  */
 export function parseVerificationVerdict(summary: string): 'passed' | 'failed' | 'skipped' {
+  // An explicit "Verdict: X" line wins over a stray word in the body
+  // (task_774885: "Verdict: FAILED" was read as skipped because a table row
+  // further down said "NOT VERIFIABLE" for one step).
+  const explicit = /\bVerdict\b\W*(NOT VERIFI(?:ED|ABLE)|VERIFIED|PASSED|FAILED)\b/i.exec(summary);
+  if (explicit) {
+    const word = explicit[1].toUpperCase();
+    if (word.startsWith('NOT')) return 'skipped';
+    return word === 'FAILED' ? 'failed' : 'passed';
+  }
   if (/\bNOT VERIFI(?:ED|ABLE)\b/.test(summary)) return 'skipped';
   if (/\bVERIFIED\b/.test(summary)) return 'passed';
   if (/\bFAILED\b/.test(summary)) return 'failed';

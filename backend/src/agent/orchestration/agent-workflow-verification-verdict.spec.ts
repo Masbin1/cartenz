@@ -59,4 +59,16 @@ describe('parseVerificationVerdict (ADR-094)', () => {
       'skipped',
     );
   });
+
+  it('lets an explicit "Verdict:" line win over a stray word below it (task_774885)', () => {
+    expect(
+      parseVerificationVerdict(
+        '**Verdict: FAILED.** Steps 3 to 5 had no effect.\n| 5 | NOT VERIFIABLE | no first run |',
+      ),
+    ).toBe('failed');
+    expect(parseVerificationVerdict('Verdict: VERIFIED\nOne step was NOT VERIFIABLE.')).toBe('passed');
+    expect(parseVerificationVerdict('Verdict: PASSED')).toBe('passed');
+    expect(parseVerificationVerdict('Verdict: NOT VERIFIABLE - no session')).toBe('skipped');
+  });
 });
+

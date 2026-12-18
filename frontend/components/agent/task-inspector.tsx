@@ -156,24 +156,34 @@ export function TaskInspector({ task }: { task: TaskDetail | null }) {
                 hint={task.testResults.suites.length}
                 // A failing suite is what the reader is looking for, so it is
                 // shown without an extra click.
-                defaultOpen={task.testResults.failed > 0}
+                defaultOpen={
+                  task.testResults.failed > 0 ||
+                  task.testResults.suites.some((suite) => suite.status === 'failed')
+                }
               >
                 <ul className="space-y-2">
                   {task.testResults.suites.map((suite) => (
                     <li key={suite.name} className="flex items-center justify-between gap-3">
                       <span className="mono-meta min-w-0 break-all">{suite.name}</span>
+                      {/* An Odoo Online verification finding is a note to read, not a
+                          failed task: the change was applied and the notes are in the
+                          reply. Repository test suites keep their failure tone. */}
                       <StatusDot
                         tone={
                           suite.status === 'passed'
                             ? 'success'
                             : suite.status === 'skipped'
                               ? 'idle'
-                              : 'failure'
+                              : suite.name === 'Verification'
+                                ? 'waiting'
+                                : 'failure'
                         }
                         size="small"
                         className="shrink-0"
                       >
-                        {humanise(suite.status)}
+                        {suite.name === 'Verification' && suite.status === 'failed'
+                          ? 'Notes'
+                          : humanise(suite.status)}
                       </StatusDot>
                     </li>
                   ))}

@@ -415,6 +415,14 @@ export class TaskRepository {
       .where(eq(agentTasks.id, taskId));
   }
 
+  /** Adds text to the end of the stored answer (or starts it when there is none). */
+  async appendAnswer(taskId: string, text: string): Promise<void> {
+    await this.database.db
+      .update(agentTasks)
+      .set({ answer: sql`coalesce(${agentTasks.answer}, '') || ${text}`, updatedAt: new Date() })
+      .where(eq(agentTasks.id, taskId));
+  }
+
   /**
    * Composes the reply a settling task shows in the thread (ADR-081), from the
    * row as it stands right before the transition applies.

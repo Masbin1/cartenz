@@ -36,4 +36,36 @@ describe('Odoo Online: no second confirmation inside an approved plan', () => {
     expect(branch).toMatch(/saveAnswer\(snapshot\.taskId, partial\)/);
     expect(branch.indexOf('saveAnswer')).toBeLessThan(branch.indexOf("'implementing', 'failed'"));
   });
+
+  it('settles a run that reported but changed nothing as a delivered report (task_19049)', () => {
+    const start = workflow.indexOf('if (applied.length === 0) {');
+    const strict = workflow.indexOf('changed nothing on the Odoo Online instance');
+    const branch = workflow.slice(start, strict);
+    expect(branch).toMatch(/'implementing', 'testing'[\s\S]*REPORT_ONLY_MESSAGE/);
+    // The red outcome is only for a run that produced no report at all.
+    expect(branch.indexOf("'implementing', 'testing'")).toBeLessThan(
+      branch.indexOf("'implementing', 'failed'"),
+    );
+  });
+
+  it('never fails an applied change over a verification verdict (task_2978)', () => {
+    const validate = workflow.slice(
+      workflow.indexOf('private async validateOdooOnline'),
+      workflow.indexOf('private async changedTheInstance'),
+    );
+    expect(validate).not.toMatch(/'testing', 'failed'/);
+    expect(validate).toMatch(/appendAnswer/);
+    // A report-only run skips the verification pass entirely.
+    expect(validate.indexOf('changedTheInstance')).toBeLessThan(
+      validate.indexOf('this.verifyOdooOnline(snapshot)'),
+    );
+  });
+
+  it('tells the verification pass not to press business-action buttons', () => {
+    const instruction = loop.slice(loop.indexOf('const ODOO_ONLINE_VERIFY_INSTRUCTION'));
+    expect(instruction.slice(0, instruction.indexOf('].join'))).toMatch(
+      /Never press a button that runs a business action/,
+    );
+  });
 });
+

@@ -106,6 +106,9 @@ const TEXT = {
     noRemote: 'Project ini belum punya remote repository.',
     pushDisabled: 'Push dinonaktifkan di server ini (GIT_PUSH_ENABLED=false).',
     appliedToInstance: 'perubahannya sudah diterapkan ke instance Odoo Online.',
+    reportOnly: 'laporan sudah disampaikan; tidak ada data yang diubah di instance Odoo Online.',
+    appliedWithNotes:
+      'perubahannya sudah diterapkan ke instance Odoo Online; lihat catatan verifikasi di atas.',
     nothingToCommit: 'tidak ada perubahan file yang perlu di-commit atau di-push.',
     noRepository: 'project ini belum terhubung ke repository, jadi tidak ada commit.',
     done: '**Selesai**',
@@ -145,6 +148,9 @@ const TEXT = {
     noRemote: 'This project has no remote repository.',
     pushDisabled: 'Pushing is disabled on this server (GIT_PUSH_ENABLED=false).',
     appliedToInstance: 'the change was applied to the Odoo Online instance.',
+    reportOnly: 'report delivered; nothing was changed on the Odoo Online instance.',
+    appliedWithNotes:
+      'the change was applied to the Odoo Online instance; see the verification notes above.',
     nothingToCommit: 'no file changed, so there was nothing to commit or push.',
     noRepository: 'no repository is connected to this project, so no commit was made.',
     done: '**Done**',
@@ -295,6 +301,8 @@ function localise(message: string | null, text: Text): string | null {
   if (!trimmed) return null;
   if (/no remote/i.test(trimmed)) return text.noRemote;
   if (/pushing is disabled/i.test(trimmed)) return text.pushDisabled;
+  if (/Report delivered; nothing was changed/i.test(trimmed)) return text.reportOnly;
+  if (/verification left notes/i.test(trimmed)) return text.appliedWithNotes;
   if (/applied to the Odoo Online instance/i.test(trimmed)) return text.appliedToInstance;
   if (/working tree is unchanged/i.test(trimmed)) return text.nothingToCommit;
   if (/No repository is connected/i.test(trimmed)) return text.noRepository;

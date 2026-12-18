@@ -54,6 +54,34 @@ describe('reportLanguage', () => {
 });
 
 describe('composeTaskReport (ADR-081)', () => {
+  it('reports an Odoo Online run that only read as delivered, not failed (task_19049)', () => {
+    const report = composeTaskReport(
+      facts({ files: [], commitHash: null, tests: null, prompt: 'You are a QA engineer auditing the module' }),
+      {
+        outcome: 'completed',
+        from: 'testing',
+        message: 'Report delivered; nothing was changed on the Odoo Online instance.',
+        failureReason: null,
+      },
+    )!;
+    expect(report).toContain('**Done** — report delivered; nothing was changed');
+    expect(report).not.toMatch(/Failed/);
+  });
+
+  it('points to verification notes when the change was applied with findings', () => {
+    const report = composeTaskReport(
+      facts({ files: [], commitHash: null, tests: { passed: 0, failed: 0, simulated: false }, prompt: 'tolong cek ini dong' }),
+      {
+        outcome: 'completed',
+        from: 'testing',
+        message: 'The change was applied to the Odoo Online instance; verification left notes to review.',
+        failureReason: null,
+      },
+    )!;
+    expect(report).toContain('lihat catatan verifikasi');
+    expect(report).not.toMatch(/Gagal|gagal/);
+  });
+
   it('leads with the model report, then the files git changed, then the outcome', () => {
     const report = composeTaskReport(facts(), {
       outcome: 'completed',
