@@ -11,7 +11,6 @@ import {
   LogOut,
   Menu,
   PanelLeftClose,
-  PanelLeftOpen,
   Server,
   Sparkles,
   Settings,
@@ -169,35 +168,50 @@ function Sidebar({ pathname, collapsible = false }: { pathname: string; collapsi
   const administration = user?.isAdmin ? [...ADMINISTRATION, ...ADMIN_ONLY] : ADMINISTRATION;
   const unseen = useUnseenUpdates(user?.isAdmin === true, Boolean(user));
   const [collapsed, toggleCollapsed] = useSidebarCollapsed();
-  const toggleLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
   return (
     <div className="flex h-full w-full flex-col px-3 py-5 lg:sidebar-collapsed:px-2.5">
       <div className="mb-8 flex items-center gap-2 lg:sidebar-collapsed:mb-6 lg:sidebar-collapsed:flex-col lg:sidebar-collapsed:gap-3">
-        <Link
-          href="/dashboard"
-          className="flex min-w-0 flex-1 items-center gap-2.5 px-3 lg:sidebar-collapsed:flex-none lg:sidebar-collapsed:px-0"
-          title="Cartenz"
-        >
-          <CartenzMark size={26} />
-          <span className="flex flex-col leading-none lg:sidebar-collapsed:hidden">
-            <span className="text-headline tracking-tight text-content">Cartenz</span>
-            <span className="mt-1 text-caption text-content-subtle">by LinkedERP</span>
-          </span>
-        </Link>
+        {/*
+          Expanded: the logo goes to the dashboard and the panel button
+          collapses. Collapsed: the button is gone and the logo itself is the
+          way back open, so the rail keeps a single, obvious control.
+        */}
+        {collapsible && collapsed ? (
+          <button
+            type="button"
+            onClick={toggleCollapsed}
+            aria-label="Expand sidebar"
+            aria-expanded={false}
+            title="Expand sidebar"
+            className="group flex h-11 w-11 items-center justify-center rounded-xl transition-colors hover:bg-surface-overlay"
+          >
+            <span className="transition-transform group-hover:scale-110">
+              <CartenzMark size={26} />
+            </span>
+          </button>
+        ) : (
+          <Link
+            href="/dashboard"
+            className="flex min-w-0 flex-1 items-center gap-2.5 px-3 lg:sidebar-collapsed:flex-none lg:sidebar-collapsed:px-0"
+            title="Cartenz"
+          >
+            <CartenzMark size={26} />
+            <span className="flex flex-col leading-none lg:sidebar-collapsed:hidden">
+              <span className="text-headline tracking-tight text-content">Cartenz</span>
+              <span className="mt-1 text-caption text-content-subtle">by LinkedERP</span>
+            </span>
+          </Link>
+        )}
         {collapsible ? (
           <button
             type="button"
             onClick={toggleCollapsed}
-            aria-label={toggleLabel}
-            aria-expanded={!collapsed}
-            title={toggleLabel}
-            className="icon-btn h-8 w-8 shrink-0"
+            aria-label="Collapse sidebar"
+            aria-expanded={true}
+            title="Collapse sidebar"
+            className="icon-btn h-8 w-8 shrink-0 lg:sidebar-collapsed:hidden"
           >
-            {collapsed ? (
-              <PanelLeftOpen className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
-            ) : (
-              <PanelLeftClose className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
-            )}
+            <PanelLeftClose className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
           </button>
         ) : null}
       </div>
