@@ -55,8 +55,10 @@ export default function ProvidersPage() {
   const [combos, setCombos] = useState<ModelComboRow[]>([]);
   const [comboError, setComboError] = useState<string | null>(null);
   const [addingCombo, setAddingCombo] = useState(false);
+  const [editingComboId, setEditingComboId] = useState<string | null>(null);
   const [newComboName, setNewComboName] = useState('');
   const [newComboStrategy, setNewComboStrategy] = useState<string>('failover');
+  const [newComboMembers, setNewComboMembers] = useState<Set<string>>(new Set());
   const [savingCombo, setSavingCombo] = useState(false);
   const [expandedComboId, setExpandedComboId] = useState<string | null>(null);
 
@@ -162,30 +164,56 @@ export default function ProvidersPage() {
                   Combos
                 </h2>
                 <p className="mt-1 text-callout text-content-muted">
-                  Group providers with a routing strategy. A combo sits in the chain like a single
-                  provider: tasks try its members according to the selected strategy.
+                  Group provider connections with a routing strategy. A combo sits in the
+                  chain like a single entry — tasks use all its members according to the strategy.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setAddingCombo((v) => !v)}
-                className="btn-secondary shrink-0"
-              >
-                <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                New combo
-              </button>
+              {!addingCombo ? (
+                <button
+                  type="button"
+                  onClick={() => { setAddingCombo(true); setNewComboMembers(new Set()); setComboError(null); }}
+                  className="btn-secondary shrink-0"
+                >
+                  <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                  New combo
+                </button>
+              ) : null}
             </div>
 
             {addingCombo ? (
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
+              <ComboForm
+                allRows={list.rows}
+                error={comboError}
+                saving={savingCombo}
+                name={newComboName}
+                strategy={newComboStrategy}
+                memberIds={newComboMembers}
+                onName={setNewComboName}
+                onStrategy={setNewComboStrategy}
+                onToggleMember={(id) =>
+                  setNewComboMembers((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(id)) next.delete(id); else next.add(id);
+                    return next;
+                  })
+                }
+                onCancel={() => { setAddingCombo(false); setComboError(null); }}
+                onSave={async () => {
                   if (!newComboName.trim()) return;
                   setSavingCombo(true);
+                  setComboError(null);
                   try {
-                    await api.settings.createCombo({ name: newComboName.trim(), strategy: newComboStrategy });
+                    const created = await api.settings.createCombo({
+                      name: newComboName.trim(),
+                      strategy: newComboStrategy,
+                    });
+                    // Assign chosen members to the new combo
+                    for (const rowId of newComboMembers) {
+                      await api.settings.assignComboMember(rowId, created.id);
+                    }
                     setNewComboName('');
                     setNewComboStrategy('failover');
+                    setNewComboMembers(new Set());
                     setAddingCombo(false);
                     await load();
                   } catch (caught) {
@@ -194,51 +222,7 @@ export default function ProvidersPage() {
                     setSavingCombo(false);
                   }
                 }}
-                className="rounded-2xl border border-surface-border bg-surface-raised p-4 space-y-4"
-              >
-                <h3 className="text-callout font-semibold text-content">New combo</h3>
-                {comboError ? <Alert tone="error">{comboError}</Alert> : null}
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="combo-name" className="field-label">Name</label>
-                    <input
-                      id="combo-name"
-                      type="text"
-                      value={newComboName}
-                      onChange={(e) => setNewComboName(e.target.value)}
-                      placeholder="e.g. Production rotation"
-                      className="field-input mt-1"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="combo-strategy" className="field-label">Strategy</label>
-                    <select
-                      id="combo-strategy"
-                      value={newComboStrategy}
-                      onChange={(e) => setNewComboStrategy(e.target.value)}
-                      className="field-input mt-1"
-                    >
-                      {Object.entries(COMBO_STRATEGY_LABELS).map(([k, label]) => (
-                        <option key={k} value={k}>{label}</option>
-                      ))}
-                    </select>
-                    <p className="field-hint mt-1">
-                      {newComboStrategy === 'failover' && 'Try providers in order; move to the next only on failure.'}
-                      {newComboStrategy === 'round_robin' && 'Distribute requests evenly in turn.'}
-                      {newComboStrategy === 'random' && 'Pick a provider at random each request.'}
-                      {newComboStrategy === 'least_load' && 'Pick the provider with the fewest in-flight requests.'}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex justify-end gap-2">
-                  <button type="button" onClick={() => setAddingCombo(false)} className="btn-secondary btn-sm">Cancel</button>
-                  <button type="submit" disabled={savingCombo} className="btn-primary btn-sm">
-                    {savingCombo ? <Spinner className="h-3.5 w-3.5" /> : null}
-                    Create
-                  </button>
-                </div>
-              </form>
+              />
             ) : null}
 
             {combos.length > 0 ? (
@@ -248,7 +232,14 @@ export default function ProvidersPage() {
                     <div className="flex items-center gap-3 p-4">
                       <button
                         type="button"
-                        onClick={() => setExpandedComboId((id) => id === combo.id ? null : combo.id)}
+                        onClick={() => {
+                          if (expandedComboId === combo.id) {
+                            setExpandedComboId(null);
+                            setEditingComboId(null);
+                          } else {
+                            setExpandedComboId(combo.id);
+                          }
+                        }}
                         className="flex flex-1 items-center gap-3 text-left"
                       >
                         {expandedComboId === combo.id
@@ -268,8 +259,10 @@ export default function ProvidersPage() {
                             ) : null}
                           </div>
                           <p className="mt-0.5 text-meta text-content-subtle">
-                            {combo.memberRows.length} member{combo.memberRows.length !== 1 ? 's' : ''}
-                            {' · '}Priority {combo.priority}
+                            {combo.memberRows.length} connection{combo.memberRows.length !== 1 ? 's' : ''}
+                            {combo.memberRows.length > 0
+                              ? ` · ${combo.memberRows.map((r) => r.model ?? r.label).join(', ')}`
+                              : ''}
                           </p>
                         </div>
                       </button>
@@ -277,19 +270,25 @@ export default function ProvidersPage() {
                         <button
                           type="button"
                           className="btn-ghost btn-sm"
+                          onClick={() => setEditingComboId((id) => id === combo.id ? null : combo.id)}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-ghost btn-sm"
                           onClick={async () => {
                             await api.settings.updateCombo(combo.id, { enabled: !combo.enabled });
                             await load();
                           }}
-                          title={combo.enabled ? 'Disable combo' : 'Enable combo'}
                         >
                           {combo.enabled ? 'Disable' : 'Enable'}
                         </button>
                         <button
                           type="button"
-                          className="btn-ghost btn-sm text-state-failure"
+                          className="icon-btn h-8 w-8 text-state-failure hover:bg-state-failure/10"
                           onClick={async () => {
-                            if (!window.confirm(`Remove combo "${combo.name}"? Its providers become standalone.`)) return;
+                            if (!window.confirm(`Remove combo "${combo.name}"? Its connections become standalone.`)) return;
                             await api.settings.removeCombo(combo.id);
                             await load();
                           }}
@@ -299,31 +298,61 @@ export default function ProvidersPage() {
                         </button>
                       </div>
                     </div>
+
                     {expandedComboId === combo.id ? (
-                      <div className="border-t border-surface-border px-4 py-3">
-                        {combo.memberRows.length === 0 ? (
-                          <p className="text-callout text-content-muted">
-                            No members yet. Assign provider connections from their pages.
-                          </p>
+                      <div className="border-t border-surface-border px-4 py-4 space-y-4">
+                        {editingComboId === combo.id ? (
+                          <ComboForm
+                            allRows={list.rows}
+                            error={comboError}
+                            saving={savingCombo}
+                            name={combo.name}
+                            strategy={combo.strategy}
+                            memberIds={new Set(combo.memberRows.map((r) => r.id))}
+                            onName={() => undefined}
+                            onStrategy={() => undefined}
+                            onToggleMember={async (id) => {
+                              const isMember = combo.memberRows.some((r) => r.id === id);
+                              await api.settings.assignComboMember(id, isMember ? null : combo.id);
+                              await load();
+                            }}
+                            onCancel={() => setEditingComboId(null)}
+                            onSave={async () => setEditingComboId(null)}
+                            editMode
+                          />
                         ) : (
-                          <ul className="space-y-2">
-                            {combo.memberRows.map((row) => (
-                              <li key={row.id} className="flex items-center justify-between gap-3">
-                                <span className="text-callout text-content">{row.label}</span>
-                                <span className="text-meta text-content-subtle">{row.providerId}</span>
-                                <button
-                                  type="button"
-                                  className="btn-ghost btn-sm"
-                                  onClick={async () => {
-                                    await api.settings.assignComboMember(row.id, null);
-                                    await load();
-                                  }}
-                                >
-                                  Remove from combo
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
+                          <>
+                            <p className="text-callout font-medium text-content">Members</p>
+                            {combo.memberRows.length === 0 ? (
+                              <p className="text-callout text-content-muted">
+                                No connections yet. Click <strong>Edit</strong> to add some.
+                              </p>
+                            ) : (
+                              <ul className="divide-y divide-surface-border rounded-xl border border-surface-border">
+                                {combo.memberRows.map((row) => (
+                                  <li key={row.id} className="flex items-center gap-3 px-3 py-2.5">
+                                    <div className="min-w-0 flex-1">
+                                      <p className="text-callout font-medium text-content">{row.label}</p>
+                                      <p className="text-meta text-content-subtle">
+                                        {row.providerId}
+                                        {row.model ? <span className="font-mono"> · {row.model}</span> : null}
+                                      </p>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      className="btn-ghost btn-sm text-state-failure"
+                                      onClick={async () => {
+                                        await api.settings.assignComboMember(row.id, null);
+                                        await load();
+                                      }}
+                                    >
+                                      Remove
+                                    </button>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </>
                         )}
                       </div>
                     ) : null}
@@ -332,7 +361,7 @@ export default function ProvidersPage() {
               </ul>
             ) : (
               <p className="rounded-2xl border border-dashed border-surface-border px-4 py-8 text-center text-callout text-content-muted">
-                No combos yet. Create one above to group providers.
+                No combos yet. Create one above to group provider connections.
               </p>
             )}
           </section>
@@ -417,6 +446,144 @@ function ProviderCard({
   ) : (
     <div className={`${base} opacity-60`} aria-disabled="true">
       {body}
+    </div>
+  );
+}
+
+/**
+ * Reusable form for creating or editing a combo.
+ *
+ * In create mode: shows name + strategy fields + a checklist of all connections.
+ * In edit mode (editMode=true): only the checklist is shown — name/strategy are
+ * changed inline; individual checkboxes fire onToggleMember immediately.
+ */
+function ComboForm({
+  allRows,
+  error,
+  saving,
+  name,
+  strategy,
+  memberIds,
+  onName,
+  onStrategy,
+  onToggleMember,
+  onCancel,
+  onSave,
+  editMode = false,
+}: {
+  allRows: import('@/lib/types').ModelProviderRow[];
+  error: string | null;
+  saving: boolean;
+  name: string;
+  strategy: string;
+  memberIds: Set<string>;
+  onName: (v: string) => void;
+  onStrategy: (v: string) => void;
+  onToggleMember: (id: string) => void;
+  onCancel: () => void;
+  onSave: () => Promise<void>;
+  editMode?: boolean;
+}) {
+  const eligible = allRows.filter((r) => r.enabled);
+
+  return (
+    <div className="rounded-2xl border border-surface-border bg-surface-raised p-4 space-y-4">
+      {!editMode ? (
+        <h3 className="text-callout font-semibold text-content">New combo</h3>
+      ) : null}
+      {error ? <Alert tone="error">{error}</Alert> : null}
+
+      {!editMode ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="combo-name" className="field-label">Name</label>
+            <input
+              id="combo-name"
+              type="text"
+              value={name}
+              onChange={(e) => onName(e.target.value)}
+              placeholder="e.g. Production rotation"
+              className="field-input mt-1"
+              required
+            />
+          </div>
+          <div>
+            <label htmlFor="combo-strategy" className="field-label">Strategy</label>
+            <select
+              id="combo-strategy"
+              value={strategy}
+              onChange={(e) => onStrategy(e.target.value)}
+              className="field-input mt-1"
+            >
+              {Object.entries(COMBO_STRATEGY_LABELS).map(([k, label]) => (
+                <option key={k} value={k}>{label}</option>
+              ))}
+            </select>
+            <p className="field-hint mt-1">
+              {strategy === 'failover' && 'Try connections in order; move on only after a failure.'}
+              {strategy === 'round_robin' && 'Distribute requests evenly in turn.'}
+              {strategy === 'random' && 'Pick a connection at random each request.'}
+              {strategy === 'least_load' && 'Pick the connection with the fewest in-flight requests.'}
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      <div>
+        <p className="field-label mb-2">
+          {editMode ? 'Members — tick to add, untick to remove' : 'Connections to include'}
+        </p>
+        {eligible.length === 0 ? (
+          <p className="text-callout text-content-muted">
+            No active connections yet. Add provider connections first, then create a combo.
+          </p>
+        ) : (
+          <ul className="divide-y divide-surface-border rounded-xl border border-surface-border">
+            {eligible.map((row) => (
+              <li key={row.id}>
+                <label className="flex cursor-pointer items-start gap-3 px-3 py-2.5 transition-colors hover:bg-surface-overlay/50">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 shrink-0"
+                    checked={memberIds.has(row.id)}
+                    onChange={() => onToggleMember(row.id)}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-callout font-medium text-content">{row.label}</p>
+                    <p className="text-meta text-content-subtle">
+                      {row.providerId}
+                      {row.model ? <span className="font-mono"> · {row.model}</span> : null}
+                    </p>
+                  </div>
+                </label>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {!editMode ? (
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onCancel} className="btn-secondary btn-sm">
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={saving || !name.trim() || memberIds.size === 0}
+            onClick={() => void onSave()}
+            className="btn-primary btn-sm"
+          >
+            {saving ? <Spinner className="h-3.5 w-3.5" /> : null}
+            Create combo
+          </button>
+        </div>
+      ) : (
+        <div className="flex justify-end">
+          <button type="button" onClick={onCancel} className="btn-secondary btn-sm">
+            Done
+          </button>
+        </div>
+      )}
     </div>
   );
 }
