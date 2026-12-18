@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import {
   Activity,
   ChevronsUpDown,
+  Cpu,
   FolderGit2,
   LayoutGrid,
   LogOut,
@@ -76,6 +77,7 @@ const UPDATES_ITEM: NavItem = { href: '/updates', label: "What's new", icon: Spa
 
 const ADMINISTRATION: NavItem[] = [
   { href: '/users', label: 'Users', icon: Users },
+  { href: '/providers', label: 'AI providers', icon: Cpu },
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
 

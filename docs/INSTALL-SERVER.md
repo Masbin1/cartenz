@@ -225,6 +225,9 @@ sudo systemctl enable --now 9router
 The unit binds to `127.0.0.1` deliberately. The gateway holds provider API keys;
 it must never be reachable from the network.
 
+> Claude and ChatGPT subscriptions can also be connected directly in the portal,
+> without 9router. See `README.md` section 8.1 for what the server needs.
+
 ### 5.1 Why the unit runs `custom-server.js`, not `cli.js`
 
 `/opt/9router/cli.js` is the interactive launcher and must **not** be the

@@ -16,6 +16,9 @@ import type {
   GitCredential,
   GitCredentialList,
   GitTransport,
+  ClaudeModelCatalogue,
+  ClaudeSignInStart,
+  CodexSignInStart,
   ModelProviderId,
   ModelProviderList,
   ModelProviderRow,
@@ -410,6 +413,11 @@ export const api = {
 
   settings: {
     modelProviders: () => request<ModelProviderList>('/settings/model-providers'),
+    /** The primary (lowest-priority, enabled) provider. Null when env-fallback. */
+    primaryProvider: () =>
+      request<{ id: string; label: string; providerId: string; model: string | null } | null>(
+        '/settings/model-providers/primary',
+      ),
 
     /** Outgoing mail and the portal URL (ADR-072). Admin only. Never returns the password. */
     mailSettings: () => request<MailSettings>('/settings/mail-settings'),
@@ -520,6 +528,50 @@ export const api = {
       structuredOutputs?: boolean;
       enabled?: boolean;
     }) => request<ModelProviderRow>('/settings/model-providers', { method: 'POST', body }),
+
+    /** The models a Claude subscription serves, so the portal offers a choice. */
+    claudeModels: () =>
+      request<ClaudeModelCatalogue>('/settings/model-providers/oauth/claude/models'),
+
+    /** Starts connecting a Claude subscription. Returns an address to open, never a token. */
+    startClaudeSignIn: () =>
+      request<ClaudeSignInStart>('/settings/model-providers/oauth/claude/start', {
+        method: 'POST',
+      }),
+
+    /** Finishes it with the code the person copied back, and returns the new provider row. */
+    completeClaudeSignIn: (body: {
+      flowId: string;
+      codeInput: string;
+      label?: string;
+      model?: string;
+    }) =>
+      request<ModelProviderRow>('/settings/model-providers/oauth/claude/complete', {
+        method: 'POST',
+        body,
+      }),
+
+    /** The models a ChatGPT subscription serves through Codex. */
+    codexModels: () =>
+      request<ClaudeModelCatalogue>('/settings/model-providers/oauth/codex/models'),
+
+    /** Starts connecting a ChatGPT subscription. Returns an address to open, never a token. */
+    startCodexSignIn: () =>
+      request<CodexSignInStart>('/settings/model-providers/oauth/codex/start', {
+        method: 'POST',
+      }),
+
+    /** Finishes it with the address the browser ended on, and returns the new provider row. */
+    completeCodexSignIn: (body: {
+      flowId: string;
+      codeInput: string;
+      label?: string;
+      model?: string;
+    }) =>
+      request<ModelProviderRow>('/settings/model-providers/oauth/codex/complete', {
+        method: 'POST',
+        body,
+      }),
 
     /** Omit `apiKey` to keep the stored key; send an empty string to remove it. */
     updateModelProvider: (

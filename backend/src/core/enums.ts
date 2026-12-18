@@ -306,8 +306,27 @@ export type GitTransport = (typeof GIT_TRANSPORTS)[number];
  * Groq, OpenRouter, Together and a self-hosted vLLM equally. Naming each vendor
  * would imply the platform knows something about them that it does not.
  */
-export const MODEL_PROVIDER_IDS = ['mock', 'anthropic', 'openai-compatible'] as const;
+export const MODEL_PROVIDER_IDS = [
+  'mock',
+  'anthropic',
+  'openai-compatible',
+  // A Claude subscription signed in through OAuth rather than an API key. Stored
+  // like any other row, but only ever created by the sign-in flow, never by the
+  // add-provider form, because its credential is a token pair and not a key.
+  'claude-oauth',
+  'codex-oauth',
+] as const;
 export type ModelProviderId = (typeof MODEL_PROVIDER_IDS)[number];
+
+/** Providers whose credential comes from an OAuth sign-in rather than a pasted key. */
+export const OAUTH_MODEL_PROVIDERS: readonly ModelProviderId[] = [
+  'claude-oauth',
+  'codex-oauth',
+];
+
+export function isOAuthProvider(providerId: string): boolean {
+  return (OAUTH_MODEL_PROVIDERS as readonly string[]).includes(providerId);
+}
 
 /** Providers that call out and therefore need an API key. Mock needs none. */
 export const MODEL_PROVIDERS_REQUIRING_KEY: readonly ModelProviderId[] = [
@@ -361,6 +380,52 @@ export const MODEL_PROVIDER_PRESETS = [
     // DeepSeek rejects response_format json_schema and accepts only json_object.
     structuredOutputs: false,
     detail: 'Enforces JSON objects rather than schemas, so schema checking falls to the SDK.',
+  },
+  {
+    id: 'qwen',
+    label: 'Qwen (Alibaba Model Studio)',
+    providerId: 'openai-compatible',
+    // International endpoint, as 9router's "Alibaba Studio" entry uses. The mainland
+    // China endpoint is a different host and a different key; change the URL for it.
+    baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
+    // Left empty on purpose: model names change faster than this list. Load the list
+    // from the endpoint once the key is entered.
+    model: '',
+    // Not verified against the live endpoint. False is the safe setting: the SDK then
+    // validates the plan schema itself instead of relying on the provider to.
+    structuredOutputs: false,
+    detail:
+      'Qwen models through Alibaba Model Studio (pay-as-you-go key). Not the Coding or ' +
+      'Token Plan subscription, which use other hosts and keys. Load the model list after ' +
+      'entering the key.',
+  },
+  {
+    id: 'kimi',
+    label: 'Kimi (Moonshot)',
+    providerId: 'openai-compatible',
+    // Moonshot open platform. 9router's "kimi" entry is the Kimi Code subscription
+    // (api.kimi.com/coding), which is a different product and is not used here.
+    baseUrl: 'https://api.moonshot.ai/v1',
+    model: '',
+    // Not verified against the live endpoint; see the note on Qwen.
+    structuredOutputs: false,
+    detail:
+      'Kimi models through the Moonshot open platform (API key from platform.moonshot.ai). ' +
+      'Load the model list after entering the key.',
+  },
+  {
+    id: 'gemini',
+    label: 'Google Gemini',
+    providerId: 'openai-compatible',
+    // The OpenAI-compatible surface Google offers, so the SDK path is unchanged. 9router calls
+    // the native Gemini API instead, which Cartenz does not need.
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    model: '',
+    // Not verified against the live endpoint; see the note on Qwen.
+    structuredOutputs: false,
+    detail:
+      'Gemini through the OpenAI-compatible endpoint Google provides (API key from Google ' +
+      'AI Studio). Load the model list after entering the key.',
   },
   {
     id: 'openai',

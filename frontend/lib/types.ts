@@ -811,7 +811,12 @@ export interface NotificationPreferences {
 export type EnvironmentKind = 'production' | 'staging' | 'development';
 
 /** A model provider an organisation may configure (ADR-023). */
-export type ModelProviderId = 'mock' | 'anthropic' | 'openai-compatible';
+export type ModelProviderId =
+  | 'mock'
+  | 'anthropic'
+  | 'openai-compatible'
+  | 'claude-oauth'
+  | 'codex-oauth';
 
 /**
  * One configured provider (ADR-023 extended).
@@ -829,12 +834,38 @@ export interface ModelProviderRow {
   model: string | null;
   baseUrl: string | null;
   hasApiKey: boolean;
+  /**
+   * How the row authenticates. A signed-in row has a credential but no key to
+   * edit: it is repeated by connecting the account again, not by pasting.
+   */
+  authKind: 'api-key' | 'oauth';
   /** Null follows the server default. False for DeepSeek, which rejects json_schema. */
   structuredOutputs: boolean | null;
   /** Set when the row is accepted but likely to fail, e.g. a keyless local gateway. */
   warning: string | null;
   updatedAt: string | null;
 }
+
+/**
+ * The models a subscription sign-in serves, and the one used when none is chosen.
+ * Named for Claude, which came first; the Codex list has the same shape.
+ */
+export interface ClaudeModelCatalogue {
+  models: { id: string; name: string }[];
+  defaultModel: string;
+}
+
+/**
+ * The first half of connecting a Claude subscription: where to send the person,
+ * and the handle that ties their pasted code to this request. Contains no token.
+ */
+export interface ClaudeSignInStart {
+  flowId: string;
+  authorizeUrl: string;
+}
+
+/** The same two values start a Codex sign-in. */
+export type CodexSignInStart = ClaudeSignInStart;
 
 /** An organisation's configured providers, or the environment it falls back to. */
 export interface ModelProviderList {

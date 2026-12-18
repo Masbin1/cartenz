@@ -5,6 +5,8 @@ import { OdooVersionsService } from './odoo-versions.service';
 import { GitCredentialsService } from './git-credentials.service';
 import { MailSettingsService } from './mail-settings.service';
 import { OrganizationService } from './organization.service';
+import { ClaudeOAuthService } from './oauth/claude-oauth.service';
+import { CodexOAuthService } from './oauth/codex-oauth.service';
 
 /**
  * Deployment settings: the model provider chain, the Odoo estate, and
@@ -24,6 +26,8 @@ import { OrganizationService } from './organization.service';
     GitCredentialsService,
     MailSettingsService,
     OrganizationService,
+    ClaudeOAuthService,
+    CodexOAuthService,
   ],
   exports: [
     ModelSettingsService,
@@ -32,6 +36,8 @@ import { OrganizationService } from './organization.service';
     GitCredentialsService,
     MailSettingsService,
     OrganizationService,
+    ClaudeOAuthService,
+    CodexOAuthService,
   ],
 })
 export class ModelSettingsModule {}

@@ -456,6 +456,79 @@ first use.
 
 Never commit `.env`.
 
+### 8.1 AI providers, and connecting a subscription (Claude, Codex)
+
+Models are connected in the portal under **AI providers** (`/providers`), by an
+owner or administrator. There are two kinds of connection, and both sit in one
+ordered list: a task tries the connections in that order and moves to the next if
+one fails.
+
+| Kind | Providers | What is needed |
+| --- | --- | --- |
+| API key | Anthropic, OpenAI, DeepSeek, Qwen, Kimi, Gemini, Groq, and any OpenAI-compatible endpoint (**Custom endpoint**, including a local 9router) | A key from the provider |
+| Subscription sign-in (OAuth) | Claude Code (Claude Pro or Max), OpenAI Codex (ChatGPT plan) | An account with a plan. No API key |
+
+The existing 9router connection is unchanged. It is a Custom endpoint, so a
+deployment can keep using it, replace it, or run both in the same list.
+
+**What a server needs for a subscription sign-in.** There is no environment
+variable to set, no database migration, no inbound port and no callback address to
+register. Check these once:
+
+| Requirement | Why |
+| --- | --- |
+| Outbound HTTPS from the API host to `claude.ai`, `console.anthropic.com` and `api.anthropic.com` | Claude sign-in, token refresh, model calls |
+| Outbound HTTPS from the API host to `auth.openai.com` and `chatgpt.com` | Codex sign-in, token refresh, model calls |
+| Redis reachable by the API | A sign-in in progress is held for ten minutes |
+| `SECRETS_ROOT_KEY` set and backed up | The tokens are sealed with it. Losing it means every connection must be signed in again |
+| API and worker on the same PostgreSQL database | A refresh is serialised across processes with an advisory lock, so two processes never refresh the same sign-in at once |
+
+**Connecting.** Open **AI providers**, choose **Claude Code** or **OpenAI Codex**,
+and select **Add**.
+
+1. Claude. A tab opens at Claude. Sign in, approve, and copy the code it shows into
+   the portal.
+2. Codex. A tab opens at OpenAI. Sign in and approve. The tab then shows a page that
+   cannot be reached (`localhost:1455`). This is expected: OpenAI returns the
+   browser to a fixed port on the person's own computer, where nothing listens.
+   Copy the full address from the address bar and paste it into the portal. The
+   code is in that address.
+3. Pick a model from the list, name the connection, and select **Connect account**.
+4. Select **Test** on the new row to confirm the model answers.
+
+The browser, not the server, is sent to `localhost:1455`, so this works for a
+portal on a remote server. The sign-in request expires after ten minutes and a code
+works once.
+
+**Operating notes.**
+
+- Sign in separately on each deployment. Do not copy a stored connection between
+  environments: OpenAI revokes a session when a refresh token is presented twice.
+- If a connection later reports that the sign-in expired or was revoked, remove it
+  and connect the account again.
+- The model lists are fixed in the code (`CLAUDE_OAUTH_MODELS` in
+  `backend/src/modules/settings/oauth/claude-oauth.ts`, `CODEX_OAUTH_MODELS` in
+  `codex-oauth.ts`). A name the provider no longer serves is refused with a
+  message that names it; update the list from 9router's provider registry.
+- Everything sent to a model, from any connection, still passes the AI data
+  boundary.
+
+**Accepted risk.** Neither Anthropic nor OpenAI offers a sign-in for third-party
+applications to use a subscription. These connections sign in as the vendors' own
+command-line clients (Claude Code, Codex CLI), following 9router. A provider may
+treat that as a breach of its terms and restrict the account. The product owner has
+accepted this in writing, the portal shows the warning before each connection, and
+the code is kept together in `backend/src/modules/settings/oauth/` so that it can
+be switched off in one place. Use a dedicated account rather than a person's own.
+
+| Symptom | Cause and remedy |
+| --- | --- |
+| "This sign-in has expired or was already used" | More than ten minutes passed, or the code was used. Select **Add** and start again |
+| "The sign-in does not match this request" | The address pasted came from an earlier attempt. Start again and use the newest tab |
+| HTTP 404 naming a model | The account does not serve that model. Edit the connection and choose one from the list |
+| "Could not reach the sign-in service" | The API host cannot reach the hosts in the table above. Check the firewall or proxy |
+| Codex refuses a model with `model_not_found` | The model needs a newer Codex client identity. Set `CODEX_CLI_VERSION` in `codex-transport.ts` to the version in 9router's `codex.js` |
+
 ---
 
 ## 9. What is deliberately not built

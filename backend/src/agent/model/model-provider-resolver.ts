@@ -17,6 +17,8 @@ import {
   assertHttpsUrl,
   type ResolvedModelSettings,
 } from '../../modules/settings/model-settings.service';
+import { ClaudeOAuthService } from '../../modules/settings/oauth/claude-oauth.service';
+import { CodexOAuthService } from '../../modules/settings/oauth/codex-oauth.service';
 import { AiSdkModelProvider } from './ai-sdk-model-provider';
 import { ScriptedModelProvider } from './scripted-model-provider';
 import { GuardedModelProvider } from './guarded-model-provider';
@@ -85,6 +87,8 @@ export class ModelProviderResolver {
     private readonly boundary: AiBoundaryService,
     private readonly audit: AuditService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly claudeOAuth: ClaudeOAuthService,
+    private readonly codexOAuth: CodexOAuthService,
   ) {}
 
   /**
@@ -382,6 +386,45 @@ export class ModelProviderResolver {
           'calls nothing. Plans come from the scripted provider and every plan says so.',
       );
       return new ScriptedModelProvider(this.config);
+    }
+
+    // A subscription sign-in has no API key: the provider asks for a current
+    // token on every request, so a row built hours ago still sends a valid one.
+    if (settings.providerId === 'claude-oauth') {
+      const rowId = settings.id;
+      if (!rowId) {
+        throw new Error('A Claude sign-in must come from a stored row, not the environment.');
+      }
+      const oauthProvider = new AiSdkModelProvider(this.config, {
+        provider: 'claude-oauth',
+        model: settings.model ?? undefined,
+        apiKey: '',
+        accessToken: () => this.claudeOAuth.accessToken(rowId),
+      });
+      this.logger.log(
+        `Model provider priority ${settings.priority} (${settings.label}) ` +
+          `provider ${oauthProvider.id}/${oauthProvider.model} (signed in through OAuth)`,
+      );
+      return oauthProvider;
+    }
+
+    if (settings.providerId === 'codex-oauth') {
+      const rowId = settings.id;
+      if (!rowId) {
+        throw new Error('A Codex sign-in must come from a stored row, not the environment.');
+      }
+      const codexProvider = new AiSdkModelProvider(this.config, {
+        provider: 'codex-oauth',
+        model: settings.model ?? undefined,
+        apiKey: '',
+        codexCredentials: () => this.codexOAuth.credentials(rowId),
+        connectionId: rowId,
+      });
+      this.logger.log(
+        `Model provider priority ${settings.priority} (${settings.label}) ` +
+          `provider ${codexProvider.id}/${codexProvider.model} (signed in through OAuth)`,
+      );
+      return codexProvider;
     }
 
     const apiKey = await this.settings.readApiKey(settings);

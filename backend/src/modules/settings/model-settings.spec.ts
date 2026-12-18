@@ -48,6 +48,16 @@ describe('ModelSettingsService', () => {
       await expect(add({ providerId: 'gemini' as never })).rejects.toThrow(BadRequestException);
     });
 
+    it('refuses to add a signed-in provider from the key form', async () => {
+      await expect(add({ providerId: 'claude-oauth' })).rejects.toThrow(/signing in|Connect/);
+    });
+
+    it('refuses addOAuthRow for a provider that takes a key', async () => {
+      await expect(
+        service.addOAuthRow('user-1', { providerId: 'anthropic', secretRef: 'ref' }),
+      ).rejects.toThrow(/does not use a sign-in/);
+    });
+
     it('refuses openai-compatible with no base URL', async () => {
       await expect(
         add({ providerId: 'openai-compatible', apiKey: 'sk-test-key' }),
@@ -281,7 +291,65 @@ describe('ModelSettingsService', () => {
       const list = await service.list();
 
       expect(list.rows[0].hasApiKey).toBe(true);
+      expect(list.rows[0].authKind).toBe('api-key');
       expect(list.rows[0].warning).toBeNull();
+    });
+  });
+
+  describe('a row that signs in rather than holding a key', () => {
+    const oauthRow = {
+      id: 'row-oauth',
+      priority: 1,
+      label: 'Claude (subscription)',
+      enabled: true,
+      providerId: 'claude-oauth',
+      model: 'claude-sonnet-4-5',
+      baseUrl: null,
+      structuredOutputs: null,
+      secretRef: 'secret:model-oauth-claude:0001',
+      revision: 1,
+      updatedAt: new Date('2026-12-18T00:00:00.000Z'),
+    };
+
+    const withRow = () =>
+      new ModelSettingsService(
+        {
+          db: {
+            select: () => ({
+              from: () => ({
+                where: () => ({ limit: async () => [oauthRow] }),
+                orderBy: async () => [oauthRow],
+              }),
+            }),
+          },
+        } as unknown as DatabaseService,
+        noAudit,
+        {
+          write: async () => ({ ref: 'secret:x' }),
+          read: async () => 'unsealed',
+          destroy: async () => undefined,
+          exists: async () => true,
+        } as SecretsProvider,
+        config,
+      );
+
+    it('is listed as an OAuth row, with a credential and no key warning', async () => {
+      const list = await withRow().list();
+      expect(list.rows[0].authKind).toBe('oauth');
+      expect(list.rows[0].hasApiKey).toBe(true);
+      expect(list.rows[0].warning).toBeNull();
+    });
+
+    it('refuses a pasted key, which would silently replace the sign-in', async () => {
+      await expect(
+        withRow().updateRow('row-oauth', 'user-1', { apiKey: 'sk-ant-pasted' }),
+      ).rejects.toThrow(/signs in rather than using a key/);
+    });
+
+    it('refuses to be turned into a key-based provider', async () => {
+      await expect(
+        withRow().updateRow('row-oauth', 'user-1', { providerId: 'anthropic' }),
+      ).rejects.toThrow(/cannot be changed/);
     });
   });
 });

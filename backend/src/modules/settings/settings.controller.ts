@@ -15,11 +15,17 @@ import {
 } from '@nestjs/common';
 import {
   AddModelProviderDto,
+  CompleteClaudeOAuthDto,
+  CompleteCodexOAuthDto,
   DiscoverModelsDto,
   ReorderModelProvidersDto,
   UpdateModelProviderDto,
 } from './dto/model-settings.dto';
 import { ModelSettingsService } from './model-settings.service';
+import { ClaudeOAuthService } from './oauth/claude-oauth.service';
+import { CodexOAuthService } from './oauth/codex-oauth.service';
+import { CODEX_OAUTH_DEFAULT_MODEL, CODEX_OAUTH_MODELS } from './oauth/codex-oauth';
+import { CLAUDE_OAUTH_DEFAULT_MODEL, CLAUDE_OAUTH_MODELS } from './oauth/claude-oauth';
 import { OdooSettingsService } from './odoo-settings.service';
 import { OdooVersionsService } from './odoo-versions.service';
 import { UpdateMailSettingsDto, UpdateOdooSettingsDto, UpdateOrganizationDto } from './dto/odoo-settings.dto';
@@ -85,6 +91,8 @@ export class SettingsController {
     private readonly gitCredentials: GitCredentialsService,
     private readonly git: GitService,
     private readonly providers: ModelProviderResolver,
+    private readonly claudeOAuth: ClaudeOAuthService,
+    private readonly codexOAuth: CodexOAuthService,
     private readonly authz: AuthorizationService,
     private readonly audit: AuditService,
   ) {}
@@ -92,6 +100,18 @@ export class SettingsController {
   @Get('model-providers')
   async listModelProviders() {
     return this.modelSettings.list();
+  }
+
+  /**
+   * The primary (lowest priority number, enabled) provider in the chain.
+   *
+   * Readable by any signed-in account: a workspace badge shows "AI: [label]"
+   * so a user knows which model is active without reading admin settings.
+   * Returns null when the deployment falls back to its environment variable.
+   */
+  @Get('model-providers/primary')
+  async primaryModelProvider() {
+    return this.modelSettings.primary();
   }
 
   @Get('odoo-settings')
@@ -299,6 +319,67 @@ export class SettingsController {
   ) {
     await this.authz.requireAdmin(user);
     const row = await this.modelSettings.addRow(user.userId, dto);
+    this.providers.invalidate();
+    return row;
+  }
+
+  /**
+   * Connecting a Claude subscription takes two calls: `start` returns the address
+   * to send the person to, `complete` takes the code they copy back and creates
+   * the provider row. Neither response contains a token. Admin only, as adding
+   * any provider is: it spends money and sends repository source to a third party.
+   */
+  /**
+   * The models a Claude subscription serves, so the portal offers a choice rather
+   * than a text box. Readable by any signed-in account, like the provider list:
+   * it names models, not credentials.
+   */
+  @Get('model-providers/oauth/claude/models')
+  claudeModels() {
+    return { models: CLAUDE_OAUTH_MODELS, defaultModel: CLAUDE_OAUTH_DEFAULT_MODEL };
+  }
+
+  @Post('model-providers/oauth/claude/start')
+  async startClaudeSignIn(@CurrentUser() user: AuthenticatedUser) {
+    await this.authz.requireAdmin(user);
+    return this.claudeOAuth.start(user.userId);
+  }
+
+  @Post('model-providers/oauth/claude/complete')
+  @HttpCode(HttpStatus.CREATED)
+  async completeClaudeSignIn(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CompleteClaudeOAuthDto,
+  ) {
+    await this.authz.requireAdmin(user);
+    const row = await this.claudeOAuth.complete(user.userId, dto);
+    this.providers.invalidate();
+    return row;
+  }
+
+  /**
+   * Connecting a ChatGPT subscription through Codex: the same two calls as Claude.
+   * The code the person copies back is the address their browser ended on.
+   */
+  @Get('model-providers/oauth/codex/models')
+  codexModels() {
+    return { models: CODEX_OAUTH_MODELS, defaultModel: CODEX_OAUTH_DEFAULT_MODEL };
+  }
+
+  @Post('model-providers/oauth/codex/start')
+  async startCodexSignIn(@CurrentUser() user: AuthenticatedUser) {
+    await this.authz.requireAdmin(user);
+    return this.codexOAuth.start(user.userId);
+  }
+
+  @Post('model-providers/oauth/codex/complete')
+  @HttpCode(HttpStatus.CREATED)
+  async completeCodexSignIn(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CompleteCodexOAuthDto,
+  ) {
+    await this.authz.requireAdmin(user);
+    const row = await this.codexOAuth.complete(user.userId, dto);
     this.providers.invalidate();
     return row;
   }

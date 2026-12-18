@@ -9,6 +9,7 @@ import { APP_CONFIG } from '../../core/config/config.module';
 import type { AppConfig } from '../../core/config/configuration';
 import {
   isLoopbackUrl,
+  isOAuthProvider,
   MODEL_PROVIDER_IDS,
   MODEL_PROVIDERS_REQUIRING_KEY,
   type ModelProviderId,
@@ -58,6 +59,8 @@ export interface PublicModelProviderRow {
   readonly model: string | null;
   readonly baseUrl: string | null;
   readonly hasApiKey: boolean;
+  /** How this row authenticates. An OAuth row has no key to edit, only a sign-in to repeat. */
+  readonly authKind: 'api-key' | 'oauth';
   readonly structuredOutputs: boolean | null;
   /**
    * Set when the stored configuration is accepted but likely to fail: a loopback
@@ -213,6 +216,29 @@ export class ModelSettingsService {
   }
 
   /**
+   * The primary (priority-1 enabled) provider, for the workspace badge.
+   *
+   * Returns the row's public fields plus the provider type, or null when no row
+   * is configured and the deployment falls back to its environment variable.
+   */
+  async primary(): Promise<{ id: string; label: string; providerId: ModelProviderId; model: string | null } | null> {
+    const rows = await this.database.db
+      .select()
+      .from(modelSettings)
+      .orderBy(modelSettings.priority);
+
+    const enabled = rows.find((row) => row.enabled);
+    if (!enabled) return null;
+
+    return {
+      id: enabled.id,
+      label: enabled.label ?? enabled.providerId,
+      providerId: enabled.providerId as ModelProviderId,
+      model: enabled.model,
+    };
+  }
+
+  /**
    * Adds a provider row, sealing the key through the secrets provider.
    *
    * The key never lands in this table, never enters an audit payload and is
@@ -220,6 +246,13 @@ export class ModelSettingsService {
    * is the part anyone reviewing the trail actually needs.
    */
   async addRow(userId: string, input: AddModelProviderInput): Promise<PublicModelProviderRow> {
+    if (isOAuthProvider(input.providerId)) {
+      throw new BadRequestException(
+        `${input.providerId} is connected by signing in, not by entering a key. ` +
+          'Use the Connect option for it.',
+      );
+    }
+
     this.assertValid(input);
 
     const keySupplied = typeof input.apiKey === 'string' && input.apiKey.length > 0;
@@ -310,6 +343,20 @@ export class ModelSettingsService {
     }
 
     const mergedProviderId = input.providerId ?? (existing.providerId as ModelProviderId);
+
+    // A sign-in row keeps its kind and takes no key: its credential is a token
+    // pair the sign-in flow maintains, and a pasted key would silently replace it.
+    if (isOAuthProvider(existing.providerId) !== isOAuthProvider(mergedProviderId)) {
+      throw new BadRequestException(
+        'A signed-in provider cannot be changed to another kind, or the reverse. ' +
+          'Remove it and add the other kind.',
+      );
+    }
+    if (isOAuthProvider(existing.providerId) && typeof input.apiKey === 'string') {
+      throw new BadRequestException(
+        'This provider signs in rather than using a key. Connect the account again to change it.',
+      );
+    }
     const mergedModel = input.model !== undefined ? input.model : existing.model;
     const mergedBaseUrl = input.baseUrl !== undefined ? input.baseUrl : existing.baseUrl;
     const mergedLabel = input.label !== undefined ? input.label : existing.label;
@@ -488,6 +535,64 @@ export class ModelSettingsService {
     return this.secrets.read(settings.secretRef);
   }
 
+  /**
+   * Adds a provider whose credential was obtained by a sign-in.
+   *
+   * Takes a `secretRef` that already exists: the caller has sealed the token pair
+   * and this table only records where it is, as it does for a key. Not reachable
+   * from the add-provider form, which refuses these kinds.
+   */
+  async addOAuthRow(
+    userId: string,
+    input: {
+      readonly providerId: ModelProviderId;
+      readonly secretRef: string;
+      readonly model?: string | null;
+      readonly label?: string | null;
+    },
+  ): Promise<PublicModelProviderRow> {
+    if (!isOAuthProvider(input.providerId)) {
+      throw new BadRequestException(`${input.providerId} does not use a sign-in.`);
+    }
+
+    const nextPriority = await this.nextPriority();
+
+    const [row] = await this.database.db
+      .insert(modelSettings)
+      .values({
+        priority: nextPriority,
+        label: normalise(input.label),
+        enabled: true,
+        providerId: input.providerId,
+        model: normalise(input.model),
+        baseUrl: null,
+        structuredOutputs: null,
+        secretRef: input.secretRef,
+        updatedByUserId: userId,
+        updatedAt: new Date(),
+      })
+      .returning();
+
+    await this.audit.record({
+      event: AUDIT_EVENTS.MODEL_PROVIDER_CONFIGURED,
+      userId,
+      metadata: {
+        rowId: row.id,
+        priority: row.priority,
+        providerId: input.providerId,
+        model: row.model,
+        authKind: 'oauth',
+        credentialStored: true,
+      },
+    });
+
+    this.logger.log(
+      `Added signed-in model provider row ${row.id} (priority ${row.priority}, ${input.providerId})`,
+    );
+
+    return this.toPublicRow(row);
+  }
+
   private async nextPriority(): Promise<number> {
     const rows = await this.database.db
       .select({ priority: modelSettings.priority })
@@ -518,6 +623,7 @@ export class ModelSettingsService {
       model: row.model,
       baseUrl: row.baseUrl,
       hasApiKey,
+      authKind: isOAuthProvider(row.providerId) ? 'oauth' : 'api-key',
       structuredOutputs: row.structuredOutputs,
       warning: this.keylessLoopbackWarning(row.baseUrl, hasApiKey),
       updatedAt: row.updatedAt?.toISOString() ?? null,

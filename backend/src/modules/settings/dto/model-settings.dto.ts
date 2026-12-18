@@ -2,6 +2,7 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
@@ -120,3 +121,37 @@ export class DiscoverModelsDto {
   @MaxLength(8192)
   apiKey?: string;
 }
+
+/**
+ * The second half of a Claude sign-in: the code the person copied back.
+ *
+ * `codeInput` is what they pasted, so it is either `code#state` or a whole
+ * callback URL; the service decides which. Capped, because it is attacker-shaped
+ * text that is parsed.
+ */
+export class CompleteClaudeOAuthDto {
+  @IsUUID()
+  flowId!: string;
+
+  @IsString()
+  @IsNotEmpty({ message: 'Paste the code shown after signing in.' })
+  @MaxLength(4096)
+  codeInput!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  label?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  model?: string;
+}
+
+/**
+ * The second half of a Codex sign-in. `codeInput` is the address the browser
+ * ended on (it carries `?code=...&state=...`), or the code alone. Same shape and
+ * limits as the Claude one, so it inherits them.
+ */
+export class CompleteCodexOAuthDto extends CompleteClaudeOAuthDto {}

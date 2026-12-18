@@ -1,19 +1,34 @@
 import { Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { createAnthropic } from '@ai-sdk/anthropic';
+import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import {
   asSchema,
+  defaultSettingsMiddleware,
   generateObject,
   generateText,
   jsonSchema,
   NoObjectGeneratedError,
   stepCountIs,
   tool,
+  wrapLanguageModel,
 } from 'ai';
 import type { LanguageModel } from 'ai';
 import type { AppConfig } from '../../core/config/configuration';
 import { isLoopbackUrl } from '../../core/enums';
+import {
+  applyClaudeIdentityHeaders,
+  withClaudeIdentity,
+} from '../../modules/settings/oauth/claude-oauth-identity';
+import { CLAUDE_OAUTH_DEFAULT_MODEL } from '../../modules/settings/oauth/claude-oauth';
+import { CODEX_OAUTH_DEFAULT_MODEL } from '../../modules/settings/oauth/codex-oauth';
+import {
+  CODEX_CALL_TIMEOUT_MS,
+  applyCodexIdentityHeaders,
+  collapseCodexStream,
+  shapeCodexBody,
+} from '../../modules/settings/oauth/codex-transport';
 import { assemblePrompt, } from './prompt-assembly';
 import {
   ModelProviderError,
@@ -46,10 +61,26 @@ import {
  * default, which is what the second constructor argument being optional means.
  */
 export interface ModelProviderSettings {
-  readonly provider: 'anthropic' | 'openai-compatible';
+  readonly provider: 'anthropic' | 'openai-compatible' | 'claude-oauth' | 'codex-oauth';
   readonly model?: string;
   readonly baseUrl?: string;
   readonly apiKey: string;
+  /**
+   * For `claude-oauth` only: returns a current access token. Called on every
+   * request rather than once, because a subscription token lasts hours and the
+   * provider is cached for longer than that.
+   */
+  readonly accessToken?: () => Promise<string>;
+  /**
+   * For `codex-oauth` only: returns a current access token and the ChatGPT account
+   * it belongs to. Called on every request, for the same reason as `accessToken`.
+   */
+  readonly codexCredentials?: () => Promise<{ accessToken: string; accountId?: string }>;
+  /**
+   * The stored connection's own id. Codex uses it as the session identifier and
+   * prompt-cache key, so repeated calls from one connection share a cache.
+   */
+  readonly connectionId?: string;
   /**
    * Whether the endpoint enforces a JSON schema itself (json_schema). False for
    * DeepSeek, which only accepts json_object. Falls back to the environment's
@@ -125,7 +156,87 @@ export class AiSdkModelProvider implements ModelProvider {
     this.language = this.resolveModel({ ...effective, model: this.model });
   }
 
+  /**
+   * The Codex endpoint takes no temperature (its models reason, and the transport
+   * drops the field). Leaving it out here stops the SDK warning about it on every
+   * call.
+   */
+  private temperatureSetting(): { temperature?: number } {
+    return this.id === 'codex-oauth' ? {} : { temperature: this.config.ai.temperature };
+  }
+
   private resolveModel(settings: ModelProviderSettings & { model: string }): LanguageModel {
+    if (settings.provider === 'claude-oauth') {
+      const currentToken = settings.accessToken;
+      if (!currentToken) {
+        throw new ModelProviderError(
+          settings.provider,
+          'This Claude connection has no sign-in attached. Connect the account again in Settings.',
+        );
+      }
+
+      const anthropic = createAnthropic({
+        // The SDK insists on a credential at construction. This value is never
+        // sent: the fetch below replaces the header with a fresh token.
+        authToken: 'replaced-per-request',
+        fetch: async (input, init) => {
+          const headers = new Headers(init?.headers);
+          headers.delete('x-api-key');
+          headers.set('authorization', `Bearer ${await currentToken()}`);
+          applyClaudeIdentityHeaders(headers);
+          const body = typeof init?.body === 'string' ? withClaudeIdentity(init.body) : init?.body;
+          return fetch(input, { ...init, headers, body });
+        },
+      });
+      return anthropic(settings.model);
+    }
+
+    if (settings.provider === 'codex-oauth') {
+      const credentials = settings.codexCredentials;
+      if (!credentials) {
+        throw new ModelProviderError(
+          settings.provider,
+          'This Codex connection has no sign-in attached. Connect the account again in AI providers.',
+        );
+      }
+      const sessionKey = settings.connectionId ?? 'cartenz';
+
+      const openai = createOpenAI({
+        // Required at construction and never sent: the fetch below replaces it.
+        apiKey: 'replaced-per-request',
+        baseURL: 'https://chatgpt.com/backend-api/codex',
+        fetch: async (input, init) => {
+          const { accessToken, accountId } = await credentials();
+          const headers = new Headers(init?.headers);
+          headers.set('authorization', `Bearer ${accessToken}`);
+          applyCodexIdentityHeaders(headers, { accountId, sessionKey });
+          const body =
+            typeof init?.body === 'string' ? shapeCodexBody(init.body, sessionKey) : init?.body;
+
+          // The call is held open while the stream is read, so it needs a limit of
+          // its own as well as the caller's.
+          const limit = AbortSignal.timeout(CODEX_CALL_TIMEOUT_MS);
+          const signal = init?.signal ? AbortSignal.any([init.signal, limit]) : limit;
+
+          const response = await fetch(input, { ...init, headers, body, signal });
+          return collapseCodexStream(response);
+        },
+      });
+      // The Responses API, not chat completions: it is the only one the endpoint serves.
+      //
+      // The endpoint stores nothing, and the SDK has to be told so. Left to its
+      // default it assumes the server remembers earlier steps and refers to them
+      // by id, which the transport has to strip; the encrypted reasoning the model
+      // produced is then lost between the steps of a tool loop. With `store: false`
+      // the SDK sends the reasoning back itself.
+      return wrapLanguageModel({
+        model: openai.responses(settings.model),
+        middleware: defaultSettingsMiddleware({
+          settings: { providerOptions: { openai: { store: false } } },
+        }),
+      });
+    }
+
     // A gateway on this machine may have no key to give. The SDK still wants a
     // string, so it gets a placeholder that never leaves the loopback interface;
     // a gateway that does authenticate will reject it and say so, which is a
@@ -278,7 +389,7 @@ export class AiSdkModelProvider implements ModelProvider {
       ...input,
       schema: request.schema,
       schemaName: request.schemaName,
-      temperature: this.config.ai.temperature,
+      ...this.temperatureSetting(),
       maxOutputTokens: request.maxTokens ?? this.config.ai.maxOutputTokens,
       abortSignal: AbortSignal.timeout(this.config.ai.requestTimeoutMs),
       /**
@@ -455,7 +566,7 @@ export class AiSdkModelProvider implements ModelProvider {
                   : undefined,
             }
           : {}),
-        temperature: this.config.ai.temperature,
+        ...this.temperatureSetting(),
         maxOutputTokens: request.maxTokens ?? this.config.ai.maxOutputTokens,
         abortSignal: AbortSignal.timeout(this.config.ai.requestTimeoutMs),
       };
@@ -692,6 +803,8 @@ function readProviderMessage(error: unknown): string | null {
  * than refusing, so it refuses.
  */
 function defaultModelFor(provider: ModelProviderSettings['provider']): string | null {
+  if (provider === 'claude-oauth') return CLAUDE_OAUTH_DEFAULT_MODEL;
+  if (provider === 'codex-oauth') return CODEX_OAUTH_DEFAULT_MODEL;
   return provider === 'anthropic' ? 'claude-sonnet-4-5' : null;
 }
 

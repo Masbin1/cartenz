@@ -16,6 +16,7 @@ import {
   Trash2,
   Upload,
   X,
+  Zap,
 } from 'lucide-react';
 import { useRequireAuth } from '@/lib/auth';
 import { ApiError, api } from '@/lib/api';
@@ -83,6 +84,8 @@ export default function AgentWorkspacePage() {
 
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [sessions, setSessions] = useState<AgentSession[]>([]);
+  /** Label of the primary (first enabled) AI provider, for the workspace badge. */
+  const [primaryLabel, setPrimaryLabel] = useState<string | null>(null);
   /** The requests of the open conversation, oldest first — the thread. */
   const [thread, setThread] = useState<TaskSummary[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(searchParams.get('session'));
@@ -147,14 +150,16 @@ export default function AgentWorkspacePage() {
 
   const loadProject = useCallback(async () => {
     try {
-      const [detail, sessionList, environmentList, documentList] = await Promise.all([
+      const [detail, sessionList, environmentList, documentList, primary] = await Promise.all([
         api.projects.get(projectId),
         api.tasks.sessions(projectId),
         api.projects.environments(projectId),
         api.documents.list(projectId),
+        api.settings.primaryProvider(),
       ]);
       setProject(detail);
       setSessions(sessionList);
+      setPrimaryLabel(primary?.label ?? null);
       setDocuments(documentList);
 
       // Open the most recent conversation by default, so arriving at the
@@ -982,6 +987,15 @@ export default function AgentWorkspacePage() {
                     ) : null}
 
                     <div className="ml-auto flex items-center gap-3">
+                      {primaryLabel ? (
+                        <span
+                          className="hidden items-center gap-1 rounded-full bg-surface-overlay px-2.5 py-1 text-meta text-content-muted sm:inline-flex"
+                          title="Active AI provider"
+                        >
+                          <Zap className="h-3 w-3 text-accent" aria-hidden="true" />
+                          {primaryLabel}
+                        </span>
+                      ) : null}
                       <button
                         type="submit"
                         disabled={submitting}
@@ -1027,7 +1041,14 @@ export default function AgentWorkspacePage() {
                     Activity
                   </h2>
                   {task ? (
-                    <span className="mono-meta hidden truncate sm:inline">{task.reference}</span>
+                    <div className="hidden min-w-0 flex-col items-end sm:flex">
+                      <span className="mono-meta truncate">{task.reference}</span>
+                      {task.modelCalls.length > 0 ? (
+                        <span className="mt-0.5 text-[10px] text-content-subtle">
+                          via {task.modelCalls[0].providerId}/{task.modelCalls[0].model}
+                        </span>
+                      ) : null}
+                    </div>
                   ) : null}
                 </div>
                 <StatusDot tone={connected ? 'success' : 'idle'} size="small" className="shrink-0">
