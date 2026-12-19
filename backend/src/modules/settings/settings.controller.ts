@@ -118,6 +118,28 @@ export class SettingsController {
     return this.modelSettings.primary();
   }
 
+  /**
+   * All user-selectable model entries (rows + combos). Readable by any user.
+   * Populates the workspace model dropdown.
+   */
+  @Get('model-providers/available')
+  async availableModels() {
+    return this.modelSettings.available();
+  }
+
+  /** Toggle userSelectable on a provider row. Admin only. */
+  @Patch('model-providers/:rowId/selectable')
+  async setRowSelectable(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('rowId', ParseUUIDPipe) rowId: string,
+    @Body() body: { userSelectable: boolean; displayLabel?: string | null; allowedModels?: string[] },
+  ) {
+    await this.authz.requireAdmin(user);
+    const result = await this.modelSettings.setRowSelectable(rowId, body.userSelectable, body.displayLabel, body.allowedModels);
+    this.providers.invalidate();
+    return result;
+  }
+
   // -------------------------------------------------------------------------
   // Combo endpoints
   // -------------------------------------------------------------------------
@@ -161,6 +183,22 @@ export class SettingsController {
     await this.authz.requireAdmin(user);
     await this.modelSettings.removeCombo(comboId);
     this.providers.invalidate();
+  }
+
+  /** Toggle userSelectable on a combo. Admin only. */
+  @Patch('model-providers/combos/:comboId/selectable')
+  async setComboSelectable(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('comboId', ParseUUIDPipe) comboId: string,
+    @Body() body: { userSelectable: boolean; displayLabel?: string | null },
+  ) {
+    await this.authz.requireAdmin(user);
+    const result = await this.modelSettings.updateCombo(comboId, {
+      userSelectable: body.userSelectable,
+      displayLabel: body.displayLabel,
+    });
+    this.providers.invalidate();
+    return result;
   }
 
   /** Add a (rowId, modelId) member to a combo. */

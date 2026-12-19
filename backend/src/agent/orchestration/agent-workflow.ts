@@ -634,6 +634,9 @@ export class AgentWorkflow {
                 projectId: snapshot.projectId,
         // ADR-055: a project marked local-only keeps the chain to on-host models.
         localProviderOnly: snapshot.localProviderOnly,
+        modelEntryId: snapshot.modelEntryId,
+        modelEntryKind: snapshot.modelEntryKind,
+        modelOverride: snapshot.modelOverride,
         prompt: snapshot.prompt,
         projectName: snapshot.projectName,
         projectBrief: snapshot.projectBrief,
@@ -727,6 +730,9 @@ export class AgentWorkflow {
                 projectId: snapshot.projectId,
         // ADR-055: a project marked local-only keeps the chain to on-host models.
         localProviderOnly: snapshot.localProviderOnly,
+        modelEntryId: snapshot.modelEntryId,
+        modelEntryKind: snapshot.modelEntryKind,
+        modelOverride: snapshot.modelOverride,
         prompt: snapshot.prompt,
         projectName: snapshot.projectName,
         projectBrief: snapshot.projectBrief,
@@ -1013,6 +1019,9 @@ export class AgentWorkflow {
       outcome = await this.implementationLoop.run({
         projectId: snapshot.projectId,
         localProviderOnly: snapshot.localProviderOnly,
+        modelEntryId: snapshot.modelEntryId,
+        modelEntryKind: snapshot.modelEntryKind,
+        modelOverride: snapshot.modelOverride,
         prompt: snapshot.prompt,
         projectName: snapshot.projectName,
         projectBrief: snapshot.projectBrief,
@@ -1104,6 +1113,9 @@ export class AgentWorkflow {
                 projectId: snapshot.projectId,
         // ADR-055: a project marked local-only keeps the chain to on-host models.
         localProviderOnly: snapshot.localProviderOnly,
+        modelEntryId: snapshot.modelEntryId,
+        modelEntryKind: snapshot.modelEntryKind,
+        modelOverride: snapshot.modelOverride,
         prompt: snapshot.prompt,
         projectName: snapshot.projectName,
         projectBrief: snapshot.projectBrief,
@@ -1219,6 +1231,9 @@ export class AgentWorkflow {
                 projectId: snapshot.projectId,
         // ADR-055: a project marked local-only keeps the chain to on-host models.
         localProviderOnly: snapshot.localProviderOnly,
+        modelEntryId: snapshot.modelEntryId,
+        modelEntryKind: snapshot.modelEntryKind,
+        modelOverride: snapshot.modelOverride,
         prompt: snapshot.prompt,
         projectName: snapshot.projectName,
         projectBrief: snapshot.projectBrief,
@@ -1445,6 +1460,9 @@ export class AgentWorkflow {
                 projectId: snapshot.projectId,
         // ADR-055: a project marked local-only keeps the chain to on-host models.
         localProviderOnly: snapshot.localProviderOnly,
+        modelEntryId: snapshot.modelEntryId,
+        modelEntryKind: snapshot.modelEntryKind,
+        modelOverride: snapshot.modelOverride,
         prompt: snapshot.prompt,
         projectName: snapshot.projectName,
         projectBrief: snapshot.projectBrief,

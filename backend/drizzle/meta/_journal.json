@@ -274,6 +274,27 @@
       "when": 1797682000134,
       "tag": "0038_model_combo_members",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797695056968,
+      "tag": "0039_user_selectable_models",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797695844369,
+      "tag": "0040_task_model_override",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797699578519,
+      "tag": "0041_model_settings_allowed_models",
+      "breakpoints": true
     }
   ]
 }

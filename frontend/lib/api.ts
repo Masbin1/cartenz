@@ -20,6 +20,7 @@ import type {
   ClaudeSignInStart,
   CodexSignInStart,
   ModelProviderId,
+  AvailableModels,
   ModelComboRow,
   ModelProviderList,
   ModelProviderRow,
@@ -435,6 +436,18 @@ export const api = {
     primaryProvider: () =>
       request<{ id: string; label: string; providerId: string; model: string | null } | null>(
         '/settings/model-providers/primary',
+      ),
+    /** All user-selectable model entries for the workspace dropdown. */
+    availableModels: () => request<AvailableModels>('/settings/model-providers/available'),
+    setRowSelectable: (rowId: string, userSelectable: boolean, displayLabel?: string | null, allowedModels?: string[]) =>
+      request<import('@/lib/types').ModelProviderRow>(
+        `/settings/model-providers/${rowId}/selectable`,
+        { method: 'PATCH', body: { userSelectable, displayLabel, allowedModels } },
+      ),
+    setComboSelectable: (comboId: string, userSelectable: boolean, displayLabel?: string | null) =>
+      request<ModelComboRow>(
+        `/settings/model-providers/combos/${comboId}/selectable`,
+        { method: 'PATCH', body: { userSelectable, displayLabel } },
       ),
 
     /** Outgoing mail and the portal URL (ADR-072). Admin only. Never returns the password. */
@@ -1208,6 +1221,9 @@ export const api = {
         environmentId?: string;
         kind?: TaskKind;
         documentIds?: string[];
+        modelEntryId?: string;
+        modelEntryKind?: 'row' | 'combo';
+        modelOverride?: string;
       },
     ) =>
       request<{ task_id: string; id: string; status: string; sessionId: string }>(

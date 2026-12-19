@@ -42,6 +42,10 @@ export interface ChatLoopInput {
   readonly projectId?: string;
   /** This project may only use on-host models (ADR-055). */
   readonly localProviderOnly?: boolean;
+  /** User-selected model entry (ADR-057). Null = auto-chain. */
+  readonly modelEntryId?: string | null;
+  readonly modelEntryKind?: 'row' | 'combo' | null;
+  readonly modelOverride?: string | null;
   readonly prompt: string;
   readonly projectName: string;
   /** The project brief from its specification; the agent's standing context. */
@@ -129,10 +133,9 @@ export class ChatLoop {
   async run(input: ChatLoopInput): Promise<ChatLoopOutcome> {
     // ADR-055: a local-only project keeps the conversation on on-host models;
     // the flag reached this input and was not passed on before.
-    const provider = await this.providers.forProject(input.projectId, {
-      fast: true,
-      localOnly: input.localProviderOnly,
-    });
+    const provider = input.modelEntryId && input.modelEntryKind
+      ? await this.providers.forEntry(input.modelEntryId!, input.modelEntryKind!, input.projectId, { fast: true, modelOverride: input.modelOverride })
+      : await this.providers.forProject(input.projectId, { fast: true, localOnly: input.localProviderOnly });
     const tools = this.offeredTools(input.agentPermissions, input.executionMode ?? null);
 
     // An empty tool list is legitimate for a chat task: an `ai_project` has no

@@ -71,6 +71,31 @@ export class CreateTaskDto {
   })
   @IsUUID('4', { each: true })
   documentIds?: string[];
+
+  /**
+   * A specific model entry the user chose from the workspace dropdown (ADR-057).
+   * Null means "use the automatic chain". The value is a UUID (row or combo id).
+   */
+  @IsOptional()
+  @IsUUID()
+  modelEntryId?: string;
+
+  /**
+   * Whether modelEntryId is a provider row or a combo. Required when
+   * modelEntryId is set.
+   */
+  @IsOptional()
+  @IsIn(['row', 'combo'])
+  modelEntryKind?: 'row' | 'combo';
+
+  /**
+   * The specific model to use on the selected connection (ADR-057).
+   * When set, the resolver calls this model rather than the connection default.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  modelOverride?: string;
 }
 
 export class CancelTaskDto {

@@ -112,6 +112,14 @@ export interface TaskExecutionSnapshot {
   readonly agentPermissions: Record<AgentPermission, boolean>;
   /** Only on-host models for this project (ADR-055). */
   readonly localProviderOnly: boolean;
+  /**
+   * User-selected model entry (ADR-057). Null means auto-chain.
+   * kind disambiguates row vs combo.
+   */
+  readonly modelEntryId: string | null;
+  readonly modelEntryKind: 'row' | 'combo' | null;
+  /** Specific model the user chose; null means use connection default. */
+  readonly modelOverride: string | null;
   readonly grantedApprovals: readonly string[];
   /** Action of the approval still awaiting a decision, if any. */
   readonly pendingApproval: string | null;
@@ -174,6 +182,9 @@ export class TaskRepository {
         projectType: projects.projectType,
         agentPermissions: projects.agentPermissions,
         localProviderOnly: projects.localProviderOnly,
+        modelEntryId: agentTasks.modelEntryId,
+        modelEntryKind: agentTasks.modelEntryKind,
+        modelOverride: agentTasks.modelOverride,
         environmentConfig: projects.environmentConfig,
         environmentId: agentTasks.environmentId,
         gitTransport: projects.gitTransport,
@@ -295,6 +306,9 @@ export class TaskRepository {
       plan: (row.plan as ImplementationPlan | null) ?? null,
       agentPermissions: resolveAgentPermissions(row.agentPermissions),
       localProviderOnly: row.localProviderOnly,
+      modelEntryId: row.modelEntryId ?? null,
+      modelEntryKind: (row.modelEntryKind as 'row' | 'combo' | null) ?? null,
+      modelOverride: row.modelOverride ?? null,
       grantedApprovals: granted.map((entry) => entry.action),
       pendingApproval: pending?.action ?? null,
       lastDecision: lastDecision

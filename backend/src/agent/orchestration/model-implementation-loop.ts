@@ -63,6 +63,10 @@ export interface ImplementationLoopInput {
   readonly projectId?: string;
   /** This project may only use on-host models (ADR-055). */
   readonly localProviderOnly?: boolean;
+  /** User-selected model entry (ADR-057). Null = auto-chain. */
+  readonly modelEntryId?: string | null;
+  readonly modelEntryKind?: 'row' | 'combo' | null;
+  readonly modelOverride?: string | null;
   readonly prompt: string;
   readonly projectName: string;
   /** The project brief from its specification; the agent's standing context. */
@@ -156,7 +160,9 @@ export class ModelImplementationLoop {
   ) {}
 
   async run(input: ImplementationLoopInput): Promise<ImplementationLoopOutcome> {
-    const provider = await this.providers.forProject(input.projectId, { localOnly: input.localProviderOnly });
+    const provider = input.modelEntryId && input.modelEntryKind
+      ? await this.providers.forEntry(input.modelEntryId!, input.modelEntryKind!, input.projectId, { modelOverride: input.modelOverride })
+      : await this.providers.forProject(input.projectId, { localOnly: input.localProviderOnly });
     const tools = this.offeredTools(input.agentPermissions, input.executionMode ?? null, input.mode);
 
     // An empty tool list means the model is asked to change a repository with no

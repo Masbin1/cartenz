@@ -276,6 +276,9 @@ export class TasksService {
       kind,
       environmentId: environment.id,
       attachedDocumentIds,
+      modelEntryId: dto.modelEntryId ?? null,
+      modelEntryKind: dto.modelEntryKind ?? null,
+      modelOverride: dto.modelOverride ?? null,
     });
 
     await this.audit.record({
@@ -743,6 +746,9 @@ export class TasksService {
     kind: AgentTaskKind;
     environmentId: string;
     attachedDocumentIds: string[];
+    modelEntryId: string | null;
+    modelEntryKind: string | null;
+    modelOverride: string | null;
   }) {
     for (let attempt = 0; attempt < 5; attempt += 1) {
       try {

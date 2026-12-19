@@ -20,6 +20,9 @@ export interface ModelPlanningInput {
   readonly projectId?: string;
   /** This project may only use on-host models (ADR-055). */
   readonly localProviderOnly?: boolean;
+  readonly modelEntryId?: string | null;
+  readonly modelEntryKind?: 'row' | 'combo' | null;
+  readonly modelOverride?: string | null;
   readonly prompt: string;
   readonly projectName: string;
   /** The project brief from its specification; the agent's standing context. */
@@ -81,6 +84,9 @@ export interface OdooOnlinePlanningInput {
   readonly projectId?: string;
   /** This project may only use on-host models (ADR-055). */
   readonly localProviderOnly?: boolean;
+  readonly modelEntryId?: string | null;
+  readonly modelEntryKind?: 'row' | 'combo' | null;
+  readonly modelOverride?: string | null;
   readonly prompt: string;
   readonly projectName: string;
   /** The project brief from its specification; the agent's standing context. */

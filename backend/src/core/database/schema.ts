@@ -526,6 +526,10 @@ export const modelCombos = pgTable(
     enabled: boolean('enabled').notNull().default(true),
     /** Bumped on any write so the resolver cache is invalidated. */
     revision: integer('revision').notNull().default(1),
+    /** When true, users can explicitly choose this combo in the workspace. */
+    userSelectable: boolean('user_selectable').notNull().default(false),
+    /** Label shown to users. Falls back to name when null. */
+    displayLabel: text('display_label'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -599,6 +603,15 @@ export const modelSettings = pgTable(
     updatedByUserId: uuid('updated_by_user_id').references(() => users.id, {
       onDelete: 'set null',
     }),
+    /** When true, users can explicitly choose this connection in the workspace. */
+    userSelectable: boolean('user_selectable').notNull().default(false),
+    /** Label shown to users. Falls back to label when null. */
+    displayLabel: text('display_label'),
+    /**
+     * Which model ids are shown in the workspace dropdown for this connection.
+     * Empty = all models from the provider catalogue. Non-empty = only these ids.
+     */
+    allowedModels: text('allowed_models').array().notNull().default([]),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1189,6 +1202,19 @@ export const agentTasks = pgTable(
       .default([]),
     startedAt: timestamp('started_at', { withTimezone: true }),
     completedAt: timestamp('completed_at', { withTimezone: true }),
+    /**
+     * Which user-selectable model entry was chosen for this task (ADR-057).
+     * Null when the task ran against the automatic chain.
+     */
+    modelEntryId: text('model_entry_id'),
+    /** 'row' or 'combo' — disambiguates which table modelEntryId references. */
+    modelEntryKind: text('model_entry_kind'),
+    /**
+     * The specific model the user chose from the workspace dropdown (ADR-057).
+     * When set together with modelEntryId, the resolver calls this model on
+     * that connection rather than the connection's default.
+     */
+    modelOverride: text('model_override'),
     ...timestamps,
   },
   (table) => ({

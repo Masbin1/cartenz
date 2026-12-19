@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { ArrowDown, ArrowUp, Copy, ExternalLink, Layers, Pencil, Plus, Power, PowerOff, Trash2, Zap } from 'lucide-react';
 import { useRequireAuth } from '@/lib/auth';
@@ -16,9 +16,11 @@ import {
   findProvider,
   orderAfterMove,
   presetFor,
+  providerKeyOf,
   rowsFor,
   type ProviderEntry,
 } from '@/lib/providers-catalog';
+import { staticModelsFor, PROVIDER_MODELS } from '@/lib/provider-models';
 import { AppShell } from '@/components/ui/app-shell';
 import { BackLink } from '@/components/ui/page';
 import { Alert } from '@/components/ui/alert';
@@ -32,7 +34,6 @@ import { ApiKeyConnectionForm } from '@/components/providers/api-key-connection-
 import { ClaudeConnectPanel } from '@/components/settings/claude-connect-panel';
 import { CodexConnectPanel } from '@/components/providers/codex-connect-panel';
 import { ClaudeModelSelect } from '@/components/settings/claude-model-select';
-import { staticModelsFor } from '@/lib/provider-models';
 
 /**
  * One provider: its connections, and the models it offers.
@@ -58,6 +59,7 @@ export default function ProviderPage() {
   const [results, setResults] = useState<Record<string, ModelProviderTestResult>>({});
   const [primaryRowId, setPrimaryRowId] = useState<string | null>(null);
   const [combos, setCombos] = useState<ModelComboRow[]>([]);
+  const [editingSelectableId, setEditingSelectableId] = useState<string | null>(null);
   // The models a subscription sign-in serves, for whichever one this page is.
   const [signInModels, setSignInModels] = useState<ClaudeModelCatalogue | null>(null);
 
@@ -278,6 +280,9 @@ export default function ProviderPage() {
                       onRemove={() => remove(row)}
                       combos={combos}
                       onAssignCombo={() => undefined}
+                      onToggleSelectable={() =>
+                        void run(row.id, () => api.settings.setRowSelectable(row.id, !row.userSelectable), 'Updated.')
+                      }
                     />
                     {editingId === row.id ? (
                       <div className="mt-4 border-t border-surface-border pt-4">
@@ -298,6 +303,19 @@ export default function ProviderPage() {
                           />
                         )}
                       </div>
+                    ) : null}
+                    {row.userSelectable && canEdit ? (
+                      <AllowedModelsPanel
+                        row={row}
+                                        serverModels={signInModels?.models}
+                        expanded={editingSelectableId === row.id}
+                        onToggle={() => setEditingSelectableId((id) => id === row.id ? null : row.id)}
+                        onSave={async (ids) => {
+                          await api.settings.setRowSelectable(row.id, true, row.displayLabel, ids);
+                          await load();
+                          setEditingSelectableId(null);
+                        }}
+                      />
                     ) : null}
                   </li>
                 ))}
@@ -385,6 +403,7 @@ function ConnectionRow({
   onRemove,
   combos,
   onAssignCombo,
+  onToggleSelectable,
 }: {
   row: ModelProviderRow;
   index: number;
@@ -402,6 +421,7 @@ function ConnectionRow({
   onRemove: () => void;
   combos: ModelComboRow[];
   onAssignCombo: () => void;
+  onToggleSelectable: () => void;
 }) {
   return (
     <div>
@@ -428,6 +448,11 @@ function ConnectionRow({
             <StatusDot tone={row.enabled ? 'success' : 'idle'} size="small">
               {row.enabled ? 'Active' : 'Disabled'}
             </StatusDot>
+            {row.userSelectable ? (
+              <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-semibold text-accent">
+                User pick
+              </span>
+            ) : null}
           </div>
           <p className="mt-0.5 text-meta text-content-subtle">
             {row.model ? <span className="font-mono text-caption">{row.model}</span> : 'Default model'}
@@ -476,11 +501,18 @@ function ConnectionRow({
                   separated: true,
                 },
                 {
+                  label: row.userSelectable ? 'Remove from user picks' : 'Allow user to pick',
+                  icon: Zap,
+                  onSelect: onToggleSelectable,
+                  disabled: busy,
+                  separated: true,
+                },
+                {
                   label: 'Assign to combo',
                   icon: Layers,
                   onSelect: onAssignCombo,
                   disabled: busy || combos.length === 0,
-                  separated: true,
+                  separated: false,
                 },
                 {
                   label: 'Remove',
@@ -666,5 +698,101 @@ function ModelChips({
         </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * Panel for managing which models a user-selectable connection exposes.
+ * Empty allowlist = all catalogue models. Admin ticks/unticks to restrict.
+ */
+function AllowedModelsPanel({
+  row,
+  serverModels,
+  expanded,
+  onToggle,
+  onSave,
+}: {
+  row: import('@/lib/types').ModelProviderRow;
+  serverModels?: { id: string; name: string }[];
+  expanded: boolean;
+  onToggle: () => void;
+  onSave: (ids: string[]) => Promise<void>;
+}) {
+  const key = providerKeyOf(row);
+  const catalogue = serverModels ?? PROVIDER_MODELS[key]?.models ?? (row.model ? [{ id: row.model, name: row.model }] : []);
+  const [selected, setSelected] = React.useState<Set<string>>(new Set(row.allowedModels));
+  const [saving, setSaving] = React.useState(false);
+
+  // Reset when row changes
+  React.useEffect(() => {
+    setSelected(new Set(row.allowedModels));
+  }, [row.allowedModels]);
+
+  if (catalogue.length === 0) return null;
+
+  return (
+    <div className="mt-3 border-t border-surface-border pt-3">
+      <button
+        type="button"
+        onClick={onToggle}
+        className="flex w-full items-center justify-between gap-2 text-left"
+      >
+        <span className="text-meta font-medium text-content-muted">
+          Allowed models for user picks
+          {row.allowedModels.length > 0
+            ? ` · ${row.allowedModels.length} of ${catalogue.length} selected`
+            : ` · all ${catalogue.length} models`}
+        </span>
+        <span className="text-meta text-accent">{expanded ? 'Close' : 'Edit'}</span>
+      </button>
+
+      {expanded ? (
+        <div className="mt-3 space-y-3">
+          <p className="text-meta text-content-subtle">
+            Tick to allow. Untick all to allow every model.
+          </p>
+          <ul className="divide-y divide-surface-border rounded-xl border border-surface-border">
+            {catalogue.map((model) => (
+              <li key={model.id}>
+                <label className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-surface-overlay/50 transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={selected.size === 0 || selected.has(model.id)}
+                    onChange={() => {
+                      setSelected((prev) => {
+                        const next = new Set(prev.size === 0 ? catalogue.map((m) => m.id) : prev);
+                        if (next.has(model.id)) next.delete(model.id);
+                        else next.add(model.id);
+                        // If all selected, treat as "allow all" (empty)
+                        if (next.size === catalogue.length) return new Set();
+                        return next;
+                      });
+                    }}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-callout text-content">{model.name}</p>
+                    <p className="font-mono text-meta text-content-subtle">{model.id}</p>
+                  </div>
+                </label>
+              </li>
+            ))}
+          </ul>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={onToggle} className="btn-secondary btn-sm">Cancel</button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={async () => {
+                setSaving(true);
+                try { await onSave([...selected]); } finally { setSaving(false); }
+              }}
+              className="btn-primary btn-sm"
+            >
+              {saving ? 'Saving…' : 'Save'}
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }

@@ -87,6 +87,12 @@ export interface PublicModelProviderRow {
    */
   readonly warning: string | null;
   readonly updatedAt: string | null;
+  /** Admin has enabled this row for explicit user selection in the workspace. */
+  readonly userSelectable: boolean;
+  /** Label shown to users when userSelectable is true. */
+  readonly displayLabel: string | null;
+  /** Allowed model ids for user picks. Empty = all catalogue models. */
+  readonly allowedModels: string[];
 }
 
 /** The deployment's configured providers, or the environment it falls back to. */
@@ -116,6 +122,8 @@ export interface PublicComboRow {
   readonly revision: number;
   readonly updatedAt: string | null;
   readonly members: readonly PublicComboMember[];
+  readonly userSelectable: boolean;
+  readonly displayLabel: string | null;
 }
 
 export interface AddComboInput {
@@ -128,6 +136,8 @@ export interface UpdateComboInput {
   readonly name?: string;
   readonly strategy?: ComboStrategy;
   readonly enabled?: boolean;
+  readonly userSelectable?: boolean;
+  readonly displayLabel?: string | null;
 }
 
 export interface AddModelProviderInput {
@@ -421,6 +431,8 @@ export class ModelSettingsService {
       revision: combo.revision,
       updatedAt: combo.updatedAt?.toISOString() ?? null,
       members: membersMap.get(combo.id) ?? [],
+      userSelectable: combo.userSelectable,
+      displayLabel: combo.displayLabel,
     }));
   }
 
@@ -448,6 +460,8 @@ export class ModelSettingsService {
         ...(input.name ? { name: input.name.trim() } : {}),
         ...(input.strategy ? { strategy: input.strategy } : {}),
         ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+        ...(input.userSelectable !== undefined ? { userSelectable: input.userSelectable } : {}),
+        ...(input.displayLabel !== undefined ? { displayLabel: input.displayLabel } : {}),
         revision: sql`revision + 1`,
         updatedAt: new Date(),
       })
@@ -511,6 +525,41 @@ export class ModelSettingsService {
       .update(modelCombos)
       .set({ revision: sql`revision + 1`, updatedAt: new Date() })
       .where(eq(modelCombos.id, comboId));
+  }
+
+  /**
+   * All entries (rows + combos) that admin has enabled for user selection.
+   * This is what populates the workspace model dropdown.
+   */
+  async available(): Promise<{
+    rows: readonly PublicModelProviderRow[];
+    combos: readonly PublicComboRow[];
+  }> {
+    const [allRows, allCombos] = await Promise.all([
+      this.database.db.select().from(modelSettings).orderBy(modelSettings.priority),
+      this.listCombos(),
+    ]);
+    return {
+      rows: allRows.filter((r) => r.userSelectable && r.enabled).map((r) => this.toPublicRow(r)),
+      combos: allCombos.filter((c) => c.userSelectable && c.enabled),
+    };
+  }
+
+  /** Toggle userSelectable on a provider row. */
+  async setRowSelectable(rowId: string, userSelectable: boolean, displayLabel?: string | null, allowedModels?: string[]): Promise<PublicModelProviderRow> {
+    const [row] = await this.database.db
+      .update(modelSettings)
+      .set({
+        userSelectable,
+        ...(displayLabel !== undefined ? { displayLabel } : {}),
+        ...(allowedModels !== undefined ? { allowedModels } : {}),
+        revision: sql`revision + 1`,
+        updatedAt: new Date(),
+      })
+      .where(eq(modelSettings.id, rowId))
+      .returning();
+    if (!row) throw new NotFoundException('Provider row not found.');
+    return this.toPublicRow(row);
   }
 
   // ---------------------------------------------------------------------------
@@ -907,6 +956,9 @@ export class ModelSettingsService {
       structuredOutputs: row.structuredOutputs,
       warning: this.keylessLoopbackWarning(row.baseUrl, hasApiKey),
       updatedAt: row.updatedAt?.toISOString() ?? null,
+      userSelectable: row.userSelectable,
+      displayLabel: row.displayLabel,
+      allowedModels: row.allowedModels ?? [],
     };
   }
 

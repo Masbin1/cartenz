@@ -209,6 +209,62 @@ export class ModelProviderResolver {
   }
 
   /**
+   * Builds a provider for a specific user-selected entry.
+   *
+   * Called when a task was submitted with an explicit modelEntryId. Bypasses the
+   * full chain so the task runs against exactly what the user chose, with no
+   * automatic failover to other entries (strict mode — the user knew what they
+   * were picking).
+   *
+   * Falls back to `forProject` when the entry is not found or no longer selectable.
+   */
+  async forEntry(
+    entryId: string,
+    entryKind: 'row' | 'combo',
+    projectId?: string,
+    options: { readonly localOnly?: boolean; readonly fast?: boolean; readonly modelOverride?: string | null } = {},
+  ): Promise<ModelProvider> {
+    const chain = await this.settings.resolveChain();
+
+    if (entryKind === 'row') {
+      const member = chain.members.find((m) => m.id === entryId);
+      if (member) {
+        // Apply model override: replace the connection's default model with the user's pick
+        const effective = options.modelOverride
+          ? { ...member, model: options.modelOverride }
+          : member;
+        const inner = await this.buildOne(effective, projectId);
+        return new GuardedModelProvider(inner, this.boundary);
+      }
+    } else if (entryKind === 'combo') {
+      const combo = chain.combos.find((c) => c.id === entryId);
+      if (combo) {
+        const comboMembers = await Promise.all(
+          combo.members.map(async (m) => ({
+            label: m.label,
+            provider: await this.buildOne(m, projectId),
+          })),
+        );
+        const comboProvider = new ComboModelProvider(
+          combo.id,
+          combo.name,
+          combo.strategy,
+          comboMembers,
+          this.redis.client,
+        );
+        return new GuardedModelProvider(comboProvider, this.boundary);
+      }
+    }
+
+    // Entry not in chain (disabled or removed) — fall back to full chain
+    this.logger.warn(
+      `User-selected entry ${entryKind}:${entryId} not in the active chain; ` +
+        'falling back to the automatic chain.',
+    );
+    return this.forProject(projectId, options);
+  }
+
+  /**
    * Drops every cached provider, so the next call rebuilds them.
    *
    * All of them, not just the chain-wide entry: one global settings row changed,

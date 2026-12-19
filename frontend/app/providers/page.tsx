@@ -252,6 +252,11 @@ export default function ProvidersPage() {
                             <span className="rounded-full bg-surface-overlay px-2 py-0.5 text-caption text-content-muted">
                               {COMBO_STRATEGY_LABELS[combo.strategy]}
                             </span>
+                            {combo.userSelectable ? (
+                              <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-semibold text-accent">
+                                User pick
+                              </span>
+                            ) : null}
                             {!combo.enabled ? (
                               <span className="rounded-full bg-surface-overlay px-2 py-0.5 text-caption text-state-failure">
                                 Disabled
@@ -273,6 +278,17 @@ export default function ProvidersPage() {
                           onClick={() => setEditingComboId((id) => id === combo.id ? null : combo.id)}
                         >
                           Edit
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn-ghost btn-sm ${combo.userSelectable ? 'text-accent' : ''}`}
+                          title={combo.userSelectable ? 'Remove from user picks' : 'Allow users to pick this combo'}
+                          onClick={async () => {
+                            await api.settings.setComboSelectable(combo.id, !combo.userSelectable);
+                            await load();
+                          }}
+                        >
+                          {combo.userSelectable ? 'User pick ✓' : 'Allow pick'}
                         </button>
                         <button
                           type="button"

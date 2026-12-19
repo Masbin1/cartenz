@@ -41,6 +41,9 @@ import { TaskInspector } from '@/components/agent/task-inspector';
 import { BrowserPanel } from '@/components/agent/browser-panel';
 import { DiffViewer } from '@/components/diff/diff-viewer';
 import { isActiveStatus, relativeTime } from '@/lib/format';
+import type { AvailableModels, ModelPickEntry } from '@/lib/types';
+import { PROVIDER_MODELS } from '@/lib/provider-models';
+import { providerKeyOf } from '@/lib/providers-catalog';
 import type {
   AgentCapabilities,
   AgentSession,
@@ -86,6 +89,10 @@ export default function AgentWorkspacePage() {
   const [sessions, setSessions] = useState<AgentSession[]>([]);
   /** Label of the primary (first enabled) AI provider, for the workspace badge. */
   const [primaryLabel, setPrimaryLabel] = useState<string | null>(null);
+  /** User-selectable model entries for the dropdown. */
+  const [available, setAvailable] = useState<AvailableModels | null>(null);
+  /** The user's chosen model entry id ('auto' = use chain default). */
+  const [selectedModelEntry, setSelectedModelEntry] = useState<ModelPickEntry | null>(null);
   /** The requests of the open conversation, oldest first — the thread. */
   const [thread, setThread] = useState<TaskSummary[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(searchParams.get('session'));
@@ -150,16 +157,18 @@ export default function AgentWorkspacePage() {
 
   const loadProject = useCallback(async () => {
     try {
-      const [detail, sessionList, environmentList, documentList, primary] = await Promise.all([
+      const [detail, sessionList, environmentList, documentList, primary, avail] = await Promise.all([
         api.projects.get(projectId),
         api.tasks.sessions(projectId),
         api.projects.environments(projectId),
         api.documents.list(projectId),
         api.settings.primaryProvider(),
+        api.settings.availableModels(),
       ]);
       setProject(detail);
       setSessions(sessionList);
       setPrimaryLabel(primary?.label ?? null);
+      setAvailable(avail);
       setDocuments(documentList);
 
       // Open the most recent conversation by default, so arriving at the
@@ -335,6 +344,9 @@ export default function AgentWorkspacePage() {
         // only on Odoo Online.
         kind: undefined,
         documentIds: attachedIds.size > 0 ? [...attachedIds] : undefined,
+        modelEntryId: selectedModelEntry?.id,
+        modelEntryKind: selectedModelEntry?.kind,
+        modelOverride: selectedModelEntry?.modelOverride,
       });
       setSessionId(created.sessionId);
       setPrompt('');
@@ -986,16 +998,79 @@ export default function AgentWorkspacePage() {
                       </div>
                     ) : null}
 
-                    <div className="ml-auto flex items-center gap-3">
-                      {primaryLabel ? (
-                        <span
-                          className="hidden items-center gap-1 rounded-full bg-surface-overlay px-2.5 py-1 text-meta text-content-muted sm:inline-flex"
-                          title="Active AI provider"
+                    {/* Model selector — only shown when admin has enabled picks */}
+                    {available && (available.rows.length + available.combos.length) > 0 ? (
+                      <div className="flex items-center gap-1.5">
+                        <Zap className="h-3 w-3 shrink-0 text-accent" aria-hidden="true" />
+                        <select
+                          value={selectedModelEntry
+                            ? selectedModelEntry.modelOverride
+                              ? `row:${selectedModelEntry.id}:${selectedModelEntry.modelOverride}`
+                              : `combo:${selectedModelEntry.id}`
+                            : 'auto'}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === 'auto') {
+                              setSelectedModelEntry(null);
+                            } else if (val.startsWith('combo:')) {
+                              const id = val.slice(6);
+                              const combo = available.combos.find((c) => c.id === id);
+                              setSelectedModelEntry({ kind: 'combo', id, label: combo?.displayLabel ?? combo?.name ?? id });
+                            } else {
+                              const [, rowId, modelId] = val.split(':');
+                              const row = available.rows.find((r) => r.id === rowId);
+                              const provKey = row ? providerKeyOf(row) : '';
+                              const catalogue = PROVIDER_MODELS[provKey];
+                              const modelName = catalogue?.models.find((m) => m.id === modelId)?.name ?? modelId;
+                              setSelectedModelEntry({ kind: 'row', id: rowId, label: modelName, modelOverride: modelId });
+                            }
+                          }}
+                          className="h-7 max-w-[12rem] truncate rounded-lg border border-surface-border bg-surface-raised px-2 text-meta text-content transition-colors hover:border-surface-strong focus:outline-none"
+                          title="Choose model"
                         >
-                          <Zap className="h-3 w-3 text-accent" aria-hidden="true" />
-                          {primaryLabel}
-                        </span>
-                      ) : null}
+                          <option value="auto">Auto{primaryLabel ? ` (${primaryLabel})` : ''}</option>
+                          {available.rows.map((row) => {
+                            const provKey = providerKeyOf(row);
+                            const catalogue = PROVIDER_MODELS[provKey];
+                            const allModels = catalogue?.models ?? (row.model ? [{ id: row.model, name: row.model }] : []);
+                            // Admin can restrict which models are shown
+                            const models = row.allowedModels && row.allowedModels.length > 0
+                              ? allModels.filter((m) => row.allowedModels.includes(m.id))
+                              : allModels;
+                            if (models.length === 0) return null;
+                            return (
+                              <optgroup key={row.id} label={row.displayLabel ?? row.label}>
+                                {models.map((m) => (
+                                  <option key={m.id} value={`row:${row.id}:${m.id}`}>
+                                    {m.name}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            );
+                          })}
+                          {available.combos.length > 0 ? (
+                            <optgroup label="Combos">
+                              {available.combos.map((combo) => (
+                                <option key={combo.id} value={`combo:${combo.id}`}>
+                                  {combo.displayLabel ?? combo.name}
+                                </option>
+                              ))}
+                            </optgroup>
+                          ) : null}
+                        </select>
+                      </div>
+                    ) : primaryLabel ? (
+                      <span
+                        className="hidden items-center gap-1 rounded-full bg-surface-overlay px-2.5 py-1 text-meta text-content-muted sm:inline-flex"
+                        title="Active AI provider"
+                      >
+                        <Zap className="h-3 w-3 text-accent" aria-hidden="true" />
+                        {primaryLabel}
+                      </span>
+                    ) : null}
+
+                    <div className="ml-auto flex items-center gap-3">
+                      {null /* primary label shown above */}
                       <button
                         type="submit"
                         disabled={submitting}

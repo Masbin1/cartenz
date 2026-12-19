@@ -844,6 +844,11 @@ export interface ModelProviderRow {
   /** Set when the row is accepted but likely to fail, e.g. a keyless local gateway. */
   warning: string | null;
   updatedAt: string | null;
+  /** Admin has enabled this row for explicit user selection in the workspace. */
+  userSelectable: boolean;
+  displayLabel: string | null;
+  /** Which model ids users can pick. Empty = all catalogue models. */
+  allowedModels: string[];
 }
 
 /**
@@ -898,6 +903,23 @@ export interface ModelComboRow {
   revision: number;
   updatedAt: string | null;
   members: ComboMember[];
+  userSelectable: boolean;
+  displayLabel: string | null;
+}
+
+/** One pick in the workspace model dropdown. */
+export interface ModelPickEntry {
+  /** 'row' for a specific model on a connection, 'combo' for a whole combo. */
+  kind: 'row' | 'combo';
+  id: string;          // row id or combo id
+  label: string;       // shown in dropdown
+  modelOverride?: string; // only for kind='row' — the specific model id
+}
+
+/** Available user-selectable model entries for the workspace dropdown. */
+export interface AvailableModels {
+  rows: ModelProviderRow[];
+  combos: ModelComboRow[];
 }
 
 /** An organisation's configured providers, or the environment it falls back to. */
