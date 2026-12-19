@@ -7,7 +7,7 @@ export interface ComboRedis {
   decr(key: string): Promise<number>;
   set(key: string, value: string | number): Promise<unknown>;
   mget(...keys: string[]): Promise<(string | null)[]>;
-  eval(script: string, numkeys: number, ...args: string[]): Promise<number>;
+  eval(script: string, numkeys: number, ...args: (string | number)[]): Promise<unknown>;
 }
 import type { ComboStrategy } from '../../core/enums';
 import {
@@ -155,9 +155,7 @@ export class ComboModelProvider implements ModelProvider {
     const key = `combo:${this.comboId}:rr_counter`;
     const n = this.members.length;
     // Lua: INCR then wrap atomically — no overflow risk, single round-trip
-    const slot = await (this.redis as unknown as {
-      eval(script: string, numkeys: number, ...args: string[]): Promise<number>;
-    }).eval(
+    const slot = await this.redis!.eval(
       `local v = redis.call('INCR', KEYS[1]) return (v - 1) % ARGV[1]`,
       1,
       key,
