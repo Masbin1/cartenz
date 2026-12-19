@@ -33,6 +33,7 @@ function fatalError(label: string): ModelProviderError {
 }
 
 interface FakeRedis extends ComboRedis {
+  eval(script: string, numkeys: number, ...args: string[]): Promise<number>;
   getLoads(): Record<string, number>;
   getCounter(): number;
 }
@@ -53,6 +54,12 @@ function makeRedis(initial = 0): FakeRedis {
     },
     async mget(...keys: string[]): Promise<(string | null)[]> {
       return keys.map((k) => (loads[k] !== undefined ? String(loads[k]) : null));
+    },
+    async eval(_script: string, _numkeys: number, _key: string, nStr: string): Promise<number> {
+      // Simulate: local v = INCR(key); return (v - 1) % n
+      counter++;
+      const n = parseInt(nStr, 10);
+      return (counter - 1) % n;
     },
     getLoads: () => loads,
     getCounter: () => counter,
@@ -133,10 +140,10 @@ describe('ComboModelProvider', () => {
       const combo = new ComboModelProvider('id', 'C', 'round_robin',
         [makeTracked('a'), makeTracked('b'), makeTracked('c')], redis);
 
-      await combo.generateStructured({} as never); // counter=1 → idx 1 → b
-      await combo.generateStructured({} as never); // counter=2 → idx 2 → c
-      await combo.generateStructured({} as never); // counter=3 → idx 0 → a
-      expect(calls).toEqual(['b', 'c', 'a']);
+      await combo.generateStructured({} as never); // slot 0 → a
+      await combo.generateStructured({} as never); // slot 1 → b
+      await combo.generateStructured({} as never); // slot 2 → c
+      expect(calls).toEqual(['a', 'b', 'c']);
     });
 
     it('falls over to next member on failure', async () => {

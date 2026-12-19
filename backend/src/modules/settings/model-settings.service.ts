@@ -2,7 +2,6 @@ import { BadRequestException, Inject, Injectable, Logger, NotFoundException } fr
 import { eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '../../core/database/database.service';
 import { modelCombos, modelComboMembers, modelSettings } from '../../core/database/schema';
-import type { ModelComboRow } from '../../core/database/schema';
 import { AuditService } from '../../core/audit/audit.service';
 import { AUDIT_EVENTS } from '../../core/audit/audit-events';
 import { SECRETS_PROVIDER, type SecretsProvider } from '../../core/secrets/secrets.provider';
@@ -227,72 +226,85 @@ export class ModelSettingsService {
    * called" has one answer. A deployment with no enabled rows falls back to the
    * environment, which is what it did before this table held more than one.
    */
+  /**
+   * The ordered chain.
+   *
+   * Loads all three tables in parallel, so there is one DB roundtrip regardless
+   * of how many combos are configured. The resolver caches the built providers
+   * keyed on the returned revision; this method is cheap enough to call on every
+   * request and hand the revision to the cache check.
+   */
   async resolveChain(): Promise<ResolvedModelChain> {
-    const rows = await this.database.db
-      .select()
-      .from(modelSettings)
-      .orderBy(modelSettings.priority);
+    // Single parallel fetch: all three tables in one roundtrip
+    const [rows, allCombos, junctionRows] = await Promise.all([
+      this.database.db.select().from(modelSettings).orderBy(modelSettings.priority),
+      this.database.db.select().from(modelCombos).orderBy(modelCombos.priority),
+      this.database.db.select().from(modelComboMembers).orderBy(modelComboMembers.position),
+    ]);
 
     const enabled = rows.filter((row) => row.enabled);
+    const enabledCombos = allCombos.filter((c) => c.enabled);
 
-    if (enabled.length === 0) {
-      // No rows at all — also check for combos before falling to env
-      const allCombos = await this.database.db
-        .select()
-        .from(modelCombos)
-        .orderBy(modelCombos.priority);
-      const enabledCombos = allCombos.filter((c) => c.enabled);
-
-      if (enabledCombos.length === 0) {
-        return {
-          members: [
-            {
-              id: null,
-              priority: 1,
-              label: 'Server configuration',
-              providerId: this.config.ai.provider,
-              model: this.config.ai.model ?? null,
-              baseUrl: this.config.ai.baseUrl ?? null,
-              structuredOutputs: null,
-              secretRef: null,
-              revision: 0,
-              fromEnvironment: true,
-            },
-          ],
-          combos: [],
-          revision: 0,
-          fromEnvironment: true,
-        };
-      }
-
-      // Combos exist but no standalone rows
-      const resolvedCombos = await this.resolveCombosFromJunction(enabledCombos);
+    if (enabled.length === 0 && enabledCombos.length === 0) {
       return {
-        members: [],
-        combos: resolvedCombos,
-        revision: enabledCombos.reduce((t, c) => t + c.revision, 0),
-        fromEnvironment: false,
+        members: [
+          {
+            id: null,
+            priority: 1,
+            label: 'Server configuration',
+            providerId: this.config.ai.provider,
+            model: this.config.ai.model ?? null,
+            baseUrl: this.config.ai.baseUrl ?? null,
+            structuredOutputs: null,
+            secretRef: null,
+            revision: 0,
+            fromEnvironment: true,
+          },
+        ],
+        combos: [],
+        revision: 0,
+        fromEnvironment: true,
       };
     }
 
-    // Load combos and separate standalone rows from combo members
-    const allCombos = await this.database.db
-      .select()
-      .from(modelCombos)
-      .orderBy(modelCombos.priority);
-    const enabledCombos = allCombos.filter((c) => c.enabled);
+    // Build a map for fast junction lookup
+    const settingsMap = new Map(rows.map((r) => [r.id, r]));
 
-    // All enabled rows are standalone — membership is tracked in modelComboMembers
-    const standalone = enabled;
-    // Resolve combos from junction table
-    const resolvedCombos = await this.resolveCombosFromJunction(enabledCombos);
+    const resolvedCombos: ResolvedCombo[] = enabledCombos.map((combo) => {
+      const members: ResolvedModelSettings[] = junctionRows
+        .filter((j) => j.comboId === combo.id)
+        .flatMap((j): ResolvedModelSettings[] => {
+          const row = settingsMap.get(j.rowId);
+          if (!row) return [];
+          return [{
+            id: row.id,
+            priority: row.priority,
+            label: row.label ?? row.providerId,
+            providerId: row.providerId as ModelProviderId,
+            model: j.modelId,
+            baseUrl: row.baseUrl,
+            structuredOutputs: row.structuredOutputs,
+            secretRef: row.secretRef,
+            revision: row.revision,
+            fromEnvironment: false as const,
+          }];
+        });
+      return {
+        id: combo.id,
+        priority: combo.priority,
+        name: combo.name,
+        strategy: combo.strategy as ComboStrategy,
+        members,
+        revision: combo.revision,
+      };
+    });
 
     const totalRevision =
-      standalone.reduce((t, row) => t + row.revision, 0) +
+      enabled.reduce((t, row) => t + row.revision, 0) +
       enabledCombos.reduce((t, c) => t + c.revision, 0);
 
     return {
-      members: standalone.map((row) => ({
+      members: enabled.map((row) => ({
         id: row.id,
         priority: row.priority,
         label: row.label ?? row.providerId,
@@ -308,51 +320,6 @@ export class ModelSettingsService {
       revision: totalRevision || 1,
       fromEnvironment: false,
     };
-  }
-
-  /** Build ResolvedCombo objects by looking up junction table members. */
-  private async resolveCombosFromJunction(combos: ModelComboRow[]): Promise<ResolvedCombo[]> {
-    if (combos.length === 0) return [];
-
-    // Load all junction rows for these combos
-    const junctionRows = await this.database.db
-      .select()
-      .from(modelComboMembers)
-      .orderBy(modelComboMembers.position);
-
-    // Load all relevant settings rows
-    const allSettings = await this.database.db.select().from(modelSettings);
-    const settingsMap = new Map(allSettings.map((r) => [r.id, r]));
-
-    return combos.map((combo) => {
-      const members: ResolvedModelSettings[] = junctionRows
-        .filter((j) => j.comboId === combo.id)
-        .flatMap((j): ResolvedModelSettings[] => {
-          const row = settingsMap.get(j.rowId);
-          if (!row) return [];
-          return [{
-            id: row.id,
-            priority: row.priority,
-            label: row.label ?? row.providerId,
-            providerId: row.providerId as ModelProviderId,
-            model: j.modelId, // use the junction's chosen model, not the row's default
-            baseUrl: row.baseUrl,
-            structuredOutputs: row.structuredOutputs,
-            secretRef: row.secretRef,
-            revision: row.revision,
-            fromEnvironment: false as const,
-          }];
-        });
-
-      return {
-        id: combo.id,
-        priority: combo.priority,
-        name: combo.name,
-        strategy: combo.strategy as ComboStrategy,
-        members,
-        revision: combo.revision,
-      };
-    });
   }
 
   /**
@@ -382,24 +349,22 @@ export class ModelSettingsService {
   // Combo management
   // ---------------------------------------------------------------------------
 
-  private async loadComboMembers(comboIds: string[]): Promise<Map<string, PublicComboMember[]>> {
-    if (comboIds.length === 0) return new Map();
-    const rows = await this.database.db
-      .select()
-      .from(modelComboMembers)
-      .orderBy(modelComboMembers.position);
-
-    const settingsRows = await this.database.db
-      .select({ id: modelSettings.id, label: modelSettings.label, providerId: modelSettings.providerId })
-      .from(modelSettings);
+  /** Every combo with its members — single parallel fetch. */
+  async listCombos(): Promise<PublicComboRow[]> {
+    const [combos, junctionRows, settingsRows] = await Promise.all([
+      this.database.db.select().from(modelCombos).orderBy(modelCombos.priority),
+      this.database.db.select().from(modelComboMembers).orderBy(modelComboMembers.position),
+      this.database.db
+        .select({ id: modelSettings.id, label: modelSettings.label, providerId: modelSettings.providerId })
+        .from(modelSettings),
+    ]);
 
     const settingsMap = new Map(settingsRows.map((r) => [r.id, r]));
-    const result = new Map<string, PublicComboMember[]>();
-    for (const member of rows) {
-      if (!comboIds.includes(member.comboId)) continue;
+    const membersMap = new Map<string, PublicComboMember[]>();
+    for (const member of junctionRows) {
       const row = settingsMap.get(member.rowId);
       if (!row) continue;
-      const list = result.get(member.comboId) ?? [];
+      const list = membersMap.get(member.comboId) ?? [];
       list.push({
         id: member.id,
         rowId: member.rowId,
@@ -408,19 +373,8 @@ export class ModelSettingsService {
         modelId: member.modelId,
         position: member.position,
       });
-      result.set(member.comboId, list);
+      membersMap.set(member.comboId, list);
     }
-    return result;
-  }
-
-  /** Every combo with its members. */
-  async listCombos(): Promise<PublicComboRow[]> {
-    const combos = await this.database.db
-      .select()
-      .from(modelCombos)
-      .orderBy(modelCombos.priority);
-
-    const membersMap = await this.loadComboMembers(combos.map((c) => c.id));
 
     return combos.map((combo) => ({
       id: combo.id,

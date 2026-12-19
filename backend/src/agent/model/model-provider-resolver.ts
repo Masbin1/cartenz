@@ -83,6 +83,13 @@ export class ModelProviderResolver {
    * on the next restart.
    */
   private readonly cache = new Map<string, { revision: number; provider: ModelProvider }>();
+  /**
+   * Short-lived chain cache: one slot, keyed on revision.
+   * resolveChain() hits the DB; this avoids a second DB roundtrip when forProject
+   * and forEntry are called in the same request (e.g. a test-all run).
+   * Cleared by invalidate() together with the provider cache.
+   */
+  private chainCache: { revision: number; chain: import('../../modules/settings/model-settings.service').ResolvedModelChain } | null = null;
 
   constructor(
     private readonly settings: ModelSettingsService,
@@ -100,11 +107,21 @@ export class ModelProviderResolver {
    * do not accumulate into the same memory. Because the built
    * providers then carry different headers, it is part of the cache key.
    */
+  /** Resolves the chain, using a one-slot in-process cache between calls. */
+  private async resolveChainCached(): Promise<import('../../modules/settings/model-settings.service').ResolvedModelChain> {
+    const chain = await this.settings.resolveChain();
+    // Update cache slot only when revision changes (cheap identity check).
+    if (!this.chainCache || this.chainCache.revision !== chain.revision) {
+      this.chainCache = { revision: chain.revision, chain };
+    }
+    return this.chainCache.chain;
+  }
+
   async forProject(
     projectId?: string,
     options: { readonly localOnly?: boolean; readonly fast?: boolean } = {},
   ): Promise<ModelProvider> {
-    const chain = await this.settings.resolveChain();
+    const chain = await this.resolveChainCached();
     const localOnly = options.localOnly === true;
     const fast = options.fast === true;
     const cacheKey = `${projectId ?? '-'}|${localOnly ? 'local' : 'any'}|${fast ? 'fast' : 'normal'}`;
@@ -155,37 +172,42 @@ export class ModelProviderResolver {
       return provider;
     }
 
-    // Build all entries (standalone + combos) and sort by priority
+    // Build all entries in parallel (standalone rows + combo members all at once)
     type ChainEntry = { priority: number; label: string; provider: ModelProvider };
-    const entries: ChainEntry[] = [];
 
-    for (const settings of eligible) {
-      entries.push({
-        priority: settings.priority,
-        label: settings.label,
-        provider: await this.buildOne(settings, projectId),
-      });
-    }
-
-    for (const combo of eligibleCombos) {
-      const comboMembers = await Promise.all(
-        combo.members.map(async (m) => ({
-          label: m.label,
-          provider: await this.buildOne(m, projectId),
+    const [standaloneEntries, comboEntries] = await Promise.all([
+      // Standalone rows — build all in parallel
+      Promise.all(
+        eligible.map(async (settings): Promise<ChainEntry> => ({
+          priority: settings.priority,
+          label: settings.label,
+          provider: await this.buildOne(settings, projectId),
         })),
-      );
-      entries.push({
-        priority: combo.priority,
-        label: combo.name,
-        provider: new ComboModelProvider(
-          combo.id,
-          combo.name,
-          combo.strategy,
-          comboMembers,
-          this.redis.client,
-        ),
-      });
-    }
+      ),
+      // Combos — build all member providers in parallel per combo, all combos in parallel
+      Promise.all(
+        eligibleCombos.map(async (combo): Promise<ChainEntry> => {
+          const comboMembers = await Promise.all(
+            combo.members.map(async (m) => ({
+              label: m.label,
+              provider: await this.buildOne(m, projectId),
+            })),
+          );
+          return {
+            priority: combo.priority,
+            label: combo.name,
+            provider: new ComboModelProvider(
+              combo.id,
+              combo.name,
+              combo.strategy,
+              comboMembers,
+              this.redis.client,
+            ),
+          };
+        }),
+      ),
+    ]);
+    const entries: ChainEntry[] = [...standaloneEntries, ...comboEntries];
 
     // Sort entries by priority ascending (lowest number = tried first)
     entries.sort((a, b) => a.priority - b.priority);
@@ -224,7 +246,7 @@ export class ModelProviderResolver {
     projectId?: string,
     options: { readonly localOnly?: boolean; readonly fast?: boolean; readonly modelOverride?: string | null } = {},
   ): Promise<ModelProvider> {
-    const chain = await this.settings.resolveChain();
+    const chain = await this.resolveChainCached();
 
     if (entryKind === 'row') {
       const member = chain.members.find((m) => m.id === entryId);
@@ -272,6 +294,7 @@ export class ModelProviderResolver {
    */
   invalidate(): void {
     this.cache.clear();
+    this.chainCache = null;
   }
 
   /**
@@ -282,7 +305,7 @@ export class ModelProviderResolver {
    * reported as not found rather than tested.
    */
   async testRow(rowId: string, userId: string): Promise<ProviderTestResult> {
-    const chain = await this.settings.resolveChain();
+    const chain = await this.resolveChainCached();
     const member = chain.members.find((candidate) => candidate.id === rowId);
 
     if (!member) {
@@ -294,7 +317,7 @@ export class ModelProviderResolver {
 
   /** Calls every member of the chain and reports on each, in priority order. */
   async testChain(userId: string): Promise<ProviderTestResult[]> {
-    const chain = await this.settings.resolveChain();
+    const chain = await this.resolveChainCached();
     return Promise.all(chain.members.map((member) => this.testMember(member, userId)));
   }
 

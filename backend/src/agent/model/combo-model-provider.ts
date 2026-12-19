@@ -7,6 +7,7 @@ export interface ComboRedis {
   decr(key: string): Promise<number>;
   set(key: string, value: string | number): Promise<unknown>;
   mget(...keys: string[]): Promise<(string | null)[]>;
+  eval(script: string, numkeys: number, ...args: string[]): Promise<number>;
 }
 import type { ComboStrategy } from '../../core/enums';
 import {
@@ -144,21 +145,25 @@ export class ComboModelProvider implements ModelProvider {
   }
 
   /**
-   * Round robin — atomically increments a Redis counter and picks the member
-   * at counter mod length. If the chosen member fails, falls over to the next
-   * one (wrapping) so a downed member does not break all even-numbered calls.
+   * Round robin — single Lua script: increment, wrap at member count, return slot.
+   * One Redis roundtrip instead of two (incr + conditional set).
    */
   private async roundRobin<T>(
     operation: string,
     run: (provider: ModelProvider) => Promise<ModelResult<T>>,
   ): Promise<ModelResult<T>> {
     const key = `combo:${this.comboId}:rr_counter`;
-    const raw = await this.redis!.incr(key);
-    // Keep the counter bounded so it never overflows; wrap at 10 million.
-    if (raw > 10_000_000) await this.redis!.set(key, 0);
-
-    const start = Number(raw) % this.members.length;
-    return this.tryFrom(start, operation, run);
+    const n = this.members.length;
+    // Lua: INCR then wrap atomically — no overflow risk, single round-trip
+    const slot = await (this.redis as unknown as {
+      eval(script: string, numkeys: number, ...args: string[]): Promise<number>;
+    }).eval(
+      `local v = redis.call('INCR', KEYS[1]) return (v - 1) % ARGV[1]`,
+      1,
+      key,
+      String(n),
+    );
+    return this.tryFrom(Number(slot), operation, run);
   }
 
   /**
