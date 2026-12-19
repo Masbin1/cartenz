@@ -67,7 +67,10 @@ better general-purpose coding assistant.
 5. **There is no shell.** Cartenz has no general-purpose command execution at
    all — the tool registry is tested to assert none exists. Every effect is
    one of a fixed set of mediated tools: read a file, write a file (one
-   quoted region at a time), run git, run this project's own Odoo tests. A
+   quoted region at a time), run git, run this project's own Odoo tests,
+   work with Odoo records under permission and approval (ADR-064/075), and —
+   where a project grants `browser_control` - operate an Odoo Online session
+   a person signed in to, on the project's own host only (ADR-087/090). A
    generic agent with shell access can run anything a human can type;
    Cartenz cannot run anything that is not on that list.
 
@@ -75,7 +78,9 @@ better general-purpose coding assistant.
    existing Odoo codebase, Cartenz scaffolds a new project's module layout,
    provisions a running Odoo instance behind HTTPS, and creates the GitHub
    repository its commits land in — the same governance (plan, approval,
-   validation, push) applies from the first commit onward.
+   validation, push) applies from the first commit onward. The instance can
+   be hosted on this server with its own resource limits, nightly backups,
+   monitoring and alerts (ADR-096).
 
 7. **Every action is accountable.** Every tool call, every approval and
    every push sits in the audit log with who approved what and when.
@@ -87,9 +92,11 @@ better general-purpose coding assistant.
    live, spatial read of every task actually running across every project —
    not a log file to tail, a floor you can look at.
 
-9. **No lock-in to one AI vendor.** The model behind the agent is configured
-   per deployment, not hard-coded to one provider; swapping models does not
-   mean rewriting the platform.
+9. **No lock-in to one AI vendor.** Several providers can be connected at
+   once — Claude Code and OpenAI Codex by subscription sign-in, or API-key
+   providers and any OpenAI-compatible endpoint — and are tried in priority
+   order with failover. Combos group models under one routing strategy, and
+   administrators choose which models users may pick per task (§8.1).
 
 The result is not "an AI that writes Odoo code" — plenty of generic agents
 can attempt that. It is an AI that writes Odoo code inside a system that

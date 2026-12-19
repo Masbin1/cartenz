@@ -5,7 +5,7 @@
 | Document owner | Lead Software Architect |
 | Audience | Client-facing |
 | Status | Current as at date below |
-| Last updated | 19 November 2026 |
+| Last updated | 20 December 2026 |
 | Related documents | Cartenz User Manual (EN/ID); `README.md` |
 
 This document answers two questions a prospective or existing client asks: **what can
@@ -43,7 +43,9 @@ client's live business system.
 | See the change before it ships | A temporary, running preview instance, not only a text diff. |
 | Production is structurally protected | A change can never be requested, built, or pushed against your live system directly. |
 | Full accountability | Every action, approval and push is recorded — who did what, and when. |
-| No AI-vendor lock-in | The model behind the agent is a setting, not a dependency baked into the platform. |
+| No AI-vendor lock-in | Connect several AI providers at once, in an order of preference, with automatic fallback when one is unavailable. |
+| Work inside Odoo's own screens | On Odoo Online, the agent can operate the Odoo screens a person has signed in to, watched live, when the project allows it. |
+| Hosting on LinkedERP's server | A dedicated Odoo instance with its own limits, nightly backups, monitoring and logs. |
 | One view of everything in flight | Every task, across every project, visible at once. |
 
 ---
@@ -66,9 +68,19 @@ client's live business system.
 | Access control | Accounts and projects belong to a region by default; a named person can be granted access to a specific project across that boundary; an administrator flag — not a rank — decides who manages deployment-wide settings. |
 | Secrets protection | Credentials, tokens and passwords are sealed the moment they are entered and are never returned by any endpoint, logged, or sent to an AI model provider. |
 | Full audit trail | Every tool call, approval and push is recorded with who approved what and when. |
+| Odoo Online records and fields | On Odoo Online, the agent can search and summarise records, create fields and views, and create or update records. Record access is a per-project permission, each write needs its own approval, and a completed change is checked against what was asked before the task is reported as done. |
+| In-portal browser | Where a project allows it, a person signs in to their Odoo Online instance inside the portal and the agent operates that session for what only the Odoo screens can do. The screen streams live; the agent stays on the project's own Odoo host and needs approval before its first click or keystroke in each task. |
+| Status guidance | The workspace shows where each task stands, its progress stages and the next action expected from you, with plans awaiting approval clearly highlighted. |
+| Project-wide memory | A new conversation can draw on the project's earlier conversations, so the agent can summarise past work or continue from it. |
 | Multi-language requests | Write a request in whichever language you are comfortable with; the agent replies in that same language. |
-| Image and document attachments | Paste a screenshot, mock-up or error message directly into a request, or attach a specification document, instead of describing it in words alone. |
-| No AI-vendor lock-in | The model behind the agent is a deployment setting; changing providers does not require rebuilding how your Odoo work gets done. |
+| Image and document attachments | Paste a screenshot, mock-up or error message directly into a request, or attach a specification document of up to 10 MB, instead of describing it in words alone. A written request can be up to 100,000 characters. |
+| AI providers | Administrators connect Claude Code or OpenAI Codex with a subscription sign-in, or Anthropic, OpenAI, DeepSeek, Qwen, Kimi, Gemini, Groq or any OpenAI-compatible endpoint with an API key. Connections are tried in order of preference, so an unavailable provider does not stop work. |
+| Combos | Several models can be grouped into one entry and used in turn, at random, by least load, or as a backup chain that moves on only after a failure. |
+| Model choice per task | Administrators decide which models and combos users may choose; a user can then pick one for a task, or leave the choice on Auto. |
+| On-premise (private cloud) hosting | A dedicated Odoo instance on LinkedERP's server with its own memory and CPU limits, checked for capacity before it is created, nightly backups (7 daily, 4 weekly, 3 monthly), and an instance log viewable from the project page. |
+| Estate and alerts | Administrators see every hosted instance against its limits, its last backup and any open alert; a stopped instance, low memory or disk, or a missed backup is emailed to the superuser, or to every administrator when none is named. |
+| Deploy on push | A push to a Staging or Development branch can deploy that instance automatically; Production is never deployed this way. |
+| Notifications | The person who submitted a task is notified when it needs their approval or has finished. |
 | AI Office | A live, spatial view of every task running across every project at once, rather than a log to tail. |
 | Automatic backups before risky pushes | A backup of the database, files and code is taken automatically before any push to Staging or Production, and a failed backup blocks that push. |
 | Conversation history | Requests are grouped as conversations you can reopen exactly where you left them, rather than a flat list of one-off tickets. |
@@ -89,11 +101,11 @@ places that matter for that kind of work.
 | Who approves a change | Typically no one — the agent edits, and may commit, on its own | Every plan, every diff and every push is shown to a person; nothing proceeds without approval |
 | Proof the change works | The model's own assertion that the code "looks correct" | A real, disposable Odoo database is created, the module's own tests are run against it, and the result is reported — then the database is destroyed |
 | Reaching production | No concept of a protected branch; it can touch whatever it is pointed at | Production can never be the target of a task — refused outright, before anything is written, not merely flagged |
-| What it is able to run | Often has general command (shell) access — able to run anything a person could type | No general command execution exists at all; only a fixed set of mediated actions — read a file, write one quoted region, run Git, run this project's own tests |
+| What it is able to run | Often has general command (shell) access — able to run anything a person could type | No general command execution exists at all; only a fixed set of mediated actions — read a file, write one quoted region, run Git, run this project's own tests, work with Odoo records under permission and approval, and operate a signed-in Odoo session on the project's own host when the project allows it |
 | Building a project, not only editing one | Starts from a repository that already exists | Scaffolds a new Odoo project's module layout, provisions a running instance, and creates the Git repository its own commits land in |
 | Accountability | No structured record of what was approved, by whom, or when | Every tool call, approval and push sits in an audit trail |
 | Protecting secrets | Depends on how the surrounding tooling happens to be set up | A credential is sealed the moment it is entered and is returned by no endpoint, anywhere |
-| Dependency on one AI vendor | You are the model you chose, by definition | The model behind the agent is a deployment setting; changing providers does not mean rebuilding how your Odoo work gets done |
+| Dependency on one AI vendor | You are the model you chose, by definition | Several providers can be connected at once and are tried in order of preference, with automatic fallback; changing providers does not mean rebuilding how your Odoo work gets done |
 | Visibility across many tasks at once | One conversation, one project, open at a time | A live, spatial view of every task running across every project at once |
 
 In short: a generic agent can attempt to write Odoo code. Cartenz writes Odoo code
