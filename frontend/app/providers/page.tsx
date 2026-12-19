@@ -477,7 +477,6 @@ function ComboForm({
   onCancel,
   onSave,
   editMode = false,
-  serverModels = {},
 }: {
   allRows: import('@/lib/types').ModelProviderRow[];
   error: string | null;
@@ -491,7 +490,6 @@ function ComboForm({
   onCancel: () => void;
   onSave: () => Promise<void>;
   editMode?: boolean;
-  serverModels?: Record<string, { id: string; name: string }[]>;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const eligible = allRows.filter((r) => r.enabled);
@@ -504,7 +502,6 @@ function ComboForm({
           selected={selectedItems}
           onToggle={onToggleItem}
           onClose={() => setPickerOpen(false)}
-          serverModels={serverModels}
         />
       ) : null}
 
@@ -576,10 +573,7 @@ function ComboForm({
                 <li key={`${item.rowId}-${item.modelId}`} className="flex items-center gap-3 px-3 py-2.5">
                   <div className="min-w-0 flex-1">
                     <p className="text-callout font-medium text-content">{item.modelName}</p>
-                    <p className="text-meta text-content-subtle">
-                      {item.providerName}
-                      {item.rowLabel !== item.providerName ? ` · ${item.rowLabel}` : ''}
-                    </p>
+                    <p className="text-meta text-content-subtle">{item.providerName}</p>
                   </div>
                   <button
                     type="button"
