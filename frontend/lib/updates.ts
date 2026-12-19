@@ -37,6 +37,170 @@ export interface UpdateEntry {
 
 export const UPDATES: readonly UpdateEntry[] = [
   {
+    id: '2026-12-20-choose-model',
+    date: '2026-12-20',
+    title: 'Choose the model for a task',
+    summary:
+      'You can now pick which AI model runs a task from the agent workspace, from the models an administrator has made available.',
+    items: [
+      {
+        kind: 'new',
+        title: 'Model choice in the workspace',
+        detail:
+          'When an administrator has made models available, a "Choose model" list appears with the message box, offering ' +
+          'those models and combos. Leave it on Auto to use the default model, as before. The choice applies to the task you send.',
+        audience: 'everyone',
+      },
+      {
+        kind: 'new',
+        title: 'Control which models users can pick',
+        detail:
+          'In AI providers, open a provider and use "Allow user to pick" on a connection, then optionally limit it to ' +
+          'specific models. A combo can be offered the same way with "Allow pick". Nothing is offered until you allow it.',
+        audience: 'admins',
+      },
+    ],
+  },
+  {
+    id: '2026-12-19-combo-model-picker',
+    date: '2026-12-19',
+    title: 'Easier combo set-up',
+    summary: 'Models for a combo are now chosen from a searchable list grouped by provider.',
+    items: [
+      {
+        kind: 'improved',
+        title: 'Model picker for combos',
+        detail:
+          'When creating or editing a combo, "Add models" opens a searchable list of every model, grouped by provider. ' +
+          'Click a model to add or remove it.',
+        audience: 'admins',
+      },
+      {
+        kind: 'improved',
+        title: 'Several models from one connection',
+        detail:
+          'A combo can now include more than one model from the same provider connection, and models from any number of connections.',
+        audience: 'admins',
+      },
+    ],
+  },
+  {
+    id: '2026-12-18-ai-providers',
+    date: '2026-12-18',
+    title: 'AI providers',
+    summary:
+      'Cartenz now connects directly to AI providers, managed from a new AI providers page, with combos to spread or back up the work.',
+    items: [
+      {
+        kind: 'new',
+        title: 'AI providers page',
+        detail:
+          'AI providers, in the sidebar under Administration, replaces the section in Settings. Connect Claude or OpenAI Codex ' +
+          'with a subscription sign-in, or other providers with an API key, then test, reorder, disable or remove each connection.',
+        audience: 'admins',
+      },
+      {
+        kind: 'new',
+        title: 'Combos',
+        detail:
+          'A combo groups several models into one entry in the provider order. It can use them in turn, at random, by least load, ' +
+          'or as a backup chain that moves on only after a failure.',
+        audience: 'admins',
+      },
+    ],
+  },
+  {
+    id: '2026-12-18-workspace-and-portal',
+    date: '2026-12-18',
+    title: 'A clearer workspace',
+    summary:
+      'The workspace now says what is happening and what to do next, the sidebar can be collapsed, and the live browser view is smoother.',
+    items: [
+      {
+        kind: 'new',
+        title: 'Status guidance',
+        detail:
+          'A card at the top of the workspace shows where the task stands, its progress stages and the next action for you. ' +
+          'A plan waiting for your approval is highlighted more clearly.',
+        audience: 'everyone',
+      },
+      {
+        kind: 'fixed',
+        title: 'The page no longer jumps',
+        detail:
+          'New activity and messages scroll inside their own boxes, and opening a task no longer jumps the page down to Activity.',
+        audience: 'everyone',
+      },
+      {
+        kind: 'new',
+        title: 'Collapsible sidebar',
+        detail:
+          'The panel button collapses the sidebar to a rail of icons, with the name shown on hover. Click the Cartenz logo to open it again.',
+        audience: 'everyone',
+      },
+      {
+        kind: 'improved',
+        title: 'Live browser view',
+        detail:
+          'When the agent works in a browser, its screen now streams live and responds faster to clicks, typing and scrolling.',
+        audience: 'everyone',
+      },
+      {
+        kind: 'improved',
+        title: 'Odoo 20.0 available',
+        detail: 'Settings now offers Odoo 20.0 in the version catalogue, and hides versions that are already registered.',
+        audience: 'admins',
+      },
+    ],
+  },
+  {
+    id: '2026-12-18-odoo-online-reliability',
+    date: '2026-12-18',
+    title: 'More dependable Odoo Online runs',
+    summary: 'Checks on Odoo Online are reported as findings, and brief connection problems no longer fail a task.',
+    items: [
+      {
+        kind: 'improved',
+        title: 'Checks end with a report',
+        detail:
+          'A run that only reviews or tests an Odoo Online instance now completes with its report. If a change was applied but ' +
+          'could not be fully verified, the task completes and the findings are added to the reply as notes.',
+        audience: 'everyone',
+      },
+      {
+        kind: 'fixed',
+        title: 'Brief Odoo Online errors are retried',
+        detail:
+          'When Odoo Online is briefly busy, read requests are retried automatically. Changes are never repeated, so no ' +
+          'duplicate records are created.',
+        audience: 'everyone',
+      },
+    ],
+  },
+  {
+    id: '2026-12-10-odoo-online-login',
+    date: '2026-12-10',
+    title: 'Clearer Odoo Online login errors',
+    summary: 'A refused Odoo Online login now says why and what to do, and an approved plan runs without a second confirmation.',
+    items: [
+      {
+        kind: 'fixed',
+        title: 'Login refusals explained',
+        detail:
+          'When Odoo Online refuses the stored login, the task now names the instance, login and database, the likely cause ' +
+          '(an expired or revoked API key, or a replaced database) and where to set a new key.',
+        audience: 'everyone',
+      },
+      {
+        kind: 'fixed',
+        title: 'Approval is final',
+        detail:
+          'Approving an Odoo Online plan is the go-ahead. The agent no longer stops part-way to ask for a second confirmation.',
+        audience: 'everyone',
+      },
+    ],
+  },
+  {
     id: '2026-12-09-longer-prompts',
     date: '2026-12-09',
     title: 'Longer prompts',
