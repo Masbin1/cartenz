@@ -421,10 +421,15 @@ export const api = {
       request<ModelComboRow>(`/settings/model-providers/combos/${comboId}`, { method: 'PATCH', body }),
     removeCombo: (comboId: string) =>
       request<void>(`/settings/model-providers/combos/${comboId}`, { method: 'DELETE' }),
-    assignComboMember: (rowId: string, comboId: string | null) =>
-      request<ModelProviderRow>(`/settings/model-providers/${rowId}/combo`, {
-        method: 'PATCH',
-        body: { comboId },
+    addComboMember: (comboId: string, rowId: string, modelId: string) =>
+      request<void>(`/settings/model-providers/combos/${comboId}/members`, {
+        method: 'POST',
+        body: { rowId, modelId },
+      }),
+    removeComboMember: (comboId: string, rowId: string, modelId: string) =>
+      request<void>(`/settings/model-providers/combos/${comboId}/members`, {
+        method: 'DELETE',
+        body: { rowId, modelId },
       }),
     /** The primary (lowest-priority, enabled) provider. Null when env-fallback. */
     primaryProvider: () =>

@@ -15,7 +15,8 @@ import {
 } from '@nestjs/common';
 import {
   AddModelProviderDto,
-  AssignComboMemberDto,
+  AddComboMemberDto,
+  RemoveComboMemberDto,
   CompleteClaudeOAuthDto,
   CompleteCodexOAuthDto,
   CreateComboDto,
@@ -162,17 +163,30 @@ export class SettingsController {
     this.providers.invalidate();
   }
 
-  /** Assign a provider row to a combo, or remove it from its combo (comboId null). */
-  @Patch('model-providers/:rowId/combo')
-  async assignComboMember(
+  /** Add a (rowId, modelId) member to a combo. */
+  @Post('model-providers/combos/:comboId/members')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async addComboMember(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('rowId', ParseUUIDPipe) rowId: string,
-    @Body() dto: AssignComboMemberDto,
+    @Param('comboId', ParseUUIDPipe) comboId: string,
+    @Body() dto: AddComboMemberDto,
   ) {
     await this.authz.requireAdmin(user);
-    const result = await this.modelSettings.assignToCombo(rowId, dto.comboId ?? null);
+    await this.modelSettings.addComboMember(comboId, dto.rowId, dto.modelId);
     this.providers.invalidate();
-    return result;
+  }
+
+  /** Remove a specific (rowId, modelId) member from a combo. */
+  @Delete('model-providers/combos/:comboId/members')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async removeComboMember(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('comboId', ParseUUIDPipe) comboId: string,
+    @Body() dto: RemoveComboMemberDto,
+  ) {
+    await this.authz.requireAdmin(user);
+    await this.modelSettings.removeComboMember(comboId, dto.rowId, dto.modelId);
+    this.providers.invalidate();
   }
 
   @Get('odoo-settings')

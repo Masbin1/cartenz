@@ -277,9 +277,7 @@ export default function ProviderPage() {
                       onToggle={() => void toggle(row)}
                       onRemove={() => remove(row)}
                       combos={combos}
-                      onAssignCombo={(comboId) =>
-                        void run(row.id, () => api.settings.assignComboMember(row.id, comboId), 'Combo assignment updated.')
-                      }
+                      onAssignCombo={() => undefined}
                     />
                     {editingId === row.id ? (
                       <div className="mt-4 border-t border-surface-border pt-4">
@@ -403,7 +401,7 @@ function ConnectionRow({
   onToggle: () => void;
   onRemove: () => void;
   combos: ModelComboRow[];
-  onAssignCombo: (comboId: string | null) => void;
+  onAssignCombo: () => void;
 }) {
   return (
     <div>
@@ -434,11 +432,7 @@ function ConnectionRow({
           <p className="mt-0.5 text-meta text-content-subtle">
             {row.model ? <span className="font-mono text-caption">{row.model}</span> : 'Default model'}
             {row.warning ? <span className="text-state-waiting"> · {row.warning}</span> : null}
-            {combos.find((c) => c.id === row.comboId) ? (
-              <span className="text-content-muted">
-                {' · '}In combo: <span className="font-medium">{combos.find((c) => c.id === row.comboId)?.name}</span>
-              </span>
-            ) : null}
+
           </p>
         </div>
 
@@ -482,20 +476,10 @@ function ConnectionRow({
                   separated: true,
                 },
                 {
-                  label: row.comboId ? 'Remove from combo' : 'Assign to combo…',
+                  label: 'Assign to combo',
                   icon: Layers,
-                  onSelect: () => {
-                    if (row.comboId) {
-                      onAssignCombo(null);
-                    } else if (combos.length > 0) {
-                      const names = combos.map((c) => c.name).join(', ');
-                      const target = window.prompt(`Assign to which combo? (${names})`);
-                      if (!target) return;
-                      const found = combos.find((c) => c.name.toLowerCase() === target.toLowerCase());
-                      if (found) onAssignCombo(found.id);
-                    }
-                  },
-                  disabled: busy || (combos.length === 0 && !row.comboId),
+                  onSelect: onAssignCombo,
+                  disabled: busy || combos.length === 0,
                   separated: true,
                 },
                 {

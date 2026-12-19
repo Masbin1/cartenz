@@ -535,6 +535,32 @@ export const modelCombos = pgTable(
 );
 export type ModelComboRow = typeof modelCombos.$inferSelect;
 
+/**
+ * Junction table: one combo can include multiple (connection, model) pairs,
+ * and one connection can appear in multiple combos with different models.
+ *
+ * This replaces the old comboId FK on model_settings (ADR-056 addendum).
+ */
+export const modelComboMembers = pgTable(
+  'model_combo_members',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    comboId: uuid('combo_id')
+      .notNull()
+      .references(() => modelCombos.id, { onDelete: 'cascade' }),
+    rowId: uuid('row_id')
+      .notNull()
+      .references(() => modelSettings.id, { onDelete: 'cascade' }),
+    modelId: text('model_id').notNull(),
+    position: integer('position').notNull().default(0),
+  },
+  (table) => ({
+    byCombo: index('model_combo_members_combo_idx').on(table.comboId),
+    unique: uniqueIndex('model_combo_members_unique').on(table.comboId, table.rowId, table.modelId),
+  }),
+);
+export type ModelComboMemberRow = typeof modelComboMembers.$inferSelect;
+
 export const modelSettings = pgTable(
   'model_settings',
   {
@@ -573,18 +599,11 @@ export const modelSettings = pgTable(
     updatedByUserId: uuid('updated_by_user_id').references(() => users.id, {
       onDelete: 'set null',
     }),
-    /**
-     * When set, this row is a member of the named combo rather than a standalone
-     * chain entry. The resolver groups rows by combo_id and passes each group to
-     * the combo provider; a row with a combo_id is excluded from the flat chain.
-     */
-    comboId: uuid('combo_id').references(() => modelCombos.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
     priorityUnique: uniqueIndex('model_settings_priority_unique').on(table.priority),
-    byCombo: index('model_settings_combo_idx').on(table.comboId),
   }),
 );
 

@@ -207,10 +207,9 @@ export default function ProvidersPage() {
                       name: newComboName.trim(),
                       strategy: newComboStrategy,
                     });
-                    // Assign chosen connections (deduplicated by rowId) to the new combo
-                    const uniqueRowIds = [...new Set(newComboMembers.map((m) => m.rowId))];
-                    for (const rowId of uniqueRowIds) {
-                      await api.settings.assignComboMember(rowId, created.id);
+                    // Add each (rowId, modelId) pair as a combo member
+                    for (const item of newComboMembers) {
+                      await api.settings.addComboMember(created.id, item.rowId, item.modelId);
                     }
                     setNewComboName('');
                     setNewComboStrategy('failover');
@@ -260,9 +259,9 @@ export default function ProvidersPage() {
                             ) : null}
                           </div>
                           <p className="mt-0.5 text-meta text-content-subtle">
-                            {combo.memberRows.length} connection{combo.memberRows.length !== 1 ? 's' : ''}
-                            {combo.memberRows.length > 0
-                              ? ` · ${combo.memberRows.map((r) => r.model ?? r.label).join(', ')}`
+                            {combo.members.length} model{combo.members.length !== 1 ? 's' : ''}
+                            {combo.members.length > 0
+                              ? ` · ${combo.members.map((m) => m.modelId).slice(0, 3).join(', ')}${combo.members.length > 3 ? ` +${combo.members.length - 3}` : ''}`
                               : ''}
                           </p>
                         </div>
@@ -309,19 +308,24 @@ export default function ProvidersPage() {
                             saving={savingCombo}
                             name={combo.name}
                             strategy={combo.strategy}
-                            selectedItems={combo.memberRows.map((r) => ({
-                              rowId: r.id,
-                              rowLabel: r.label,
+                            selectedItems={combo.members.map((m) => ({
+                              rowId: m.rowId,
                               providerKey: '',
-                              providerName: r.label,
-                              modelId: r.model ?? '',
-                              modelName: r.model ?? r.label,
+                              providerName: m.rowLabel,
+                              modelId: m.modelId,
+                              modelName: m.modelId,
                             }))}
                             onName={() => undefined}
                             onStrategy={() => undefined}
                             onToggleItem={async (item) => {
-                              const isMember = combo.memberRows.some((r) => r.id === item.rowId);
-                              await api.settings.assignComboMember(item.rowId, isMember ? null : combo.id);
+                              const isMember = combo.members.some(
+                                (m) => m.rowId === item.rowId && m.modelId === item.modelId,
+                              );
+                              if (isMember) {
+                                await api.settings.removeComboMember(combo.id, item.rowId, item.modelId);
+                              } else {
+                                await api.settings.addComboMember(combo.id, item.rowId, item.modelId);
+                              }
                               await load();
                             }}
                             onCancel={() => setEditingComboId(null)}
@@ -331,26 +335,23 @@ export default function ProvidersPage() {
                         ) : (
                           <>
                             <p className="text-callout font-medium text-content">Members</p>
-                            {combo.memberRows.length === 0 ? (
+                            {combo.members.length === 0 ? (
                               <p className="text-callout text-content-muted">
-                                No connections yet. Click <strong>Edit</strong> to add some.
+                                No models yet. Click <strong>Edit</strong> to add some.
                               </p>
                             ) : (
                               <ul className="divide-y divide-surface-border rounded-xl border border-surface-border">
-                                {combo.memberRows.map((row) => (
-                                  <li key={row.id} className="flex items-center gap-3 px-3 py-2.5">
+                                {combo.members.map((member) => (
+                                  <li key={member.id} className="flex items-center gap-3 px-3 py-2.5">
                                     <div className="min-w-0 flex-1">
-                                      <p className="text-callout font-medium text-content">{row.label}</p>
-                                      <p className="text-meta text-content-subtle">
-                                        {row.providerId}
-                                        {row.model ? <span className="font-mono"> · {row.model}</span> : null}
-                                      </p>
+                                      <p className="text-callout font-medium text-content font-mono">{member.modelId}</p>
+                                      <p className="text-meta text-content-subtle">{member.rowLabel}</p>
                                     </div>
                                     <button
                                       type="button"
                                       className="btn-ghost btn-sm text-state-failure"
                                       onClick={async () => {
-                                        await api.settings.assignComboMember(row.id, null);
+                                        await api.settings.removeComboMember(combo.id, member.rowId, member.modelId);
                                         await load();
                                       }}
                                     >

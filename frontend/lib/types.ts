@@ -844,8 +844,6 @@ export interface ModelProviderRow {
   /** Set when the row is accepted but likely to fail, e.g. a keyless local gateway. */
   warning: string | null;
   updatedAt: string | null;
-  /** The combo this row belongs to, or null if it is a standalone chain entry. */
-  comboId: string | null;
 }
 
 /**
@@ -880,6 +878,16 @@ export const COMBO_STRATEGY_LABELS: Record<ComboStrategy, string> = {
   least_load: 'Least load',
 };
 
+/** One member of a combo — a specific model on a specific connection. */
+export interface ComboMember {
+  id: string;        // junction row id
+  rowId: string;
+  rowLabel: string;
+  providerId: string;
+  modelId: string;
+  position: number;
+}
+
 /** A named group of provider rows with a routing strategy. */
 export interface ModelComboRow {
   id: string;
@@ -889,7 +897,7 @@ export interface ModelComboRow {
   enabled: boolean;
   revision: number;
   updatedAt: string | null;
-  memberRows: ModelProviderRow[];
+  members: ComboMember[];
 }
 
 /** An organisation's configured providers, or the environment it falls back to. */

@@ -194,9 +194,22 @@ export class UpdateComboDto {
   enabled?: boolean;
 }
 
-export class AssignComboMemberDto {
-  /** The combo to assign to, or null to remove from any combo. */
-  @IsOptional()
+export class AddComboMemberDto {
   @IsUUID()
-  comboId?: string | null;
+  rowId!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(500)
+  modelId!: string;
+}
+
+export class RemoveComboMemberDto {
+  @IsUUID()
+  rowId!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(500)
+  modelId!: string;
 }
