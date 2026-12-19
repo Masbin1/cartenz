@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, Layers, Play, Plus, Trash2, Zap } from 'lucide-react';
+import { ModelPickerModal, type ModelPickerItem } from '@/components/providers/model-picker-modal';
 import { useRequireAuth } from '@/lib/auth';
 import { ApiError, api } from '@/lib/api';
 import type { ModelComboRow, ModelProviderList, ModelProviderTestResult } from '@/lib/types';
@@ -58,7 +59,7 @@ export default function ProvidersPage() {
   const [editingComboId, setEditingComboId] = useState<string | null>(null);
   const [newComboName, setNewComboName] = useState('');
   const [newComboStrategy, setNewComboStrategy] = useState<string>('failover');
-  const [newComboMembers, setNewComboMembers] = useState<Set<string>>(new Set());
+  const [newComboMembers, setNewComboMembers] = useState<ModelPickerItem[]>([]);
   const [savingCombo, setSavingCombo] = useState(false);
   const [expandedComboId, setExpandedComboId] = useState<string | null>(null);
 
@@ -171,7 +172,7 @@ export default function ProvidersPage() {
               {!addingCombo ? (
                 <button
                   type="button"
-                  onClick={() => { setAddingCombo(true); setNewComboMembers(new Set()); setComboError(null); }}
+                  onClick={() => { setAddingCombo(true); setNewComboMembers([]); setComboError(null); }}
                   className="btn-secondary shrink-0"
                 >
                   <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -187,17 +188,16 @@ export default function ProvidersPage() {
                 saving={savingCombo}
                 name={newComboName}
                 strategy={newComboStrategy}
-                memberIds={newComboMembers}
+                selectedItems={newComboMembers}
                 onName={setNewComboName}
                 onStrategy={setNewComboStrategy}
-                onToggleMember={(id) =>
+                onToggleItem={(item) =>
                   setNewComboMembers((prev) => {
-                    const next = new Set(prev);
-                    if (next.has(id)) next.delete(id); else next.add(id);
-                    return next;
+                    const exists = prev.some((s) => s.rowId === item.rowId && s.modelId === item.modelId);
+                    return exists ? prev.filter((s) => !(s.rowId === item.rowId && s.modelId === item.modelId)) : [...prev, item];
                   })
                 }
-                onCancel={() => { setAddingCombo(false); setComboError(null); }}
+                onCancel={() => { setAddingCombo(false); setComboError(null); setNewComboMembers([]); }}
                 onSave={async () => {
                   if (!newComboName.trim()) return;
                   setSavingCombo(true);
@@ -207,13 +207,14 @@ export default function ProvidersPage() {
                       name: newComboName.trim(),
                       strategy: newComboStrategy,
                     });
-                    // Assign chosen members to the new combo
-                    for (const rowId of newComboMembers) {
+                    // Assign chosen connections (deduplicated by rowId) to the new combo
+                    const uniqueRowIds = [...new Set(newComboMembers.map((m) => m.rowId))];
+                    for (const rowId of uniqueRowIds) {
                       await api.settings.assignComboMember(rowId, created.id);
                     }
                     setNewComboName('');
                     setNewComboStrategy('failover');
-                    setNewComboMembers(new Set());
+                    setNewComboMembers([]);
                     setAddingCombo(false);
                     await load();
                   } catch (caught) {
@@ -308,12 +309,19 @@ export default function ProvidersPage() {
                             saving={savingCombo}
                             name={combo.name}
                             strategy={combo.strategy}
-                            memberIds={new Set(combo.memberRows.map((r) => r.id))}
+                            selectedItems={combo.memberRows.map((r) => ({
+                              rowId: r.id,
+                              rowLabel: r.label,
+                              providerKey: '',
+                              providerName: r.label,
+                              modelId: r.model ?? '',
+                              modelName: r.model ?? r.label,
+                            }))}
                             onName={() => undefined}
                             onStrategy={() => undefined}
-                            onToggleMember={async (id) => {
-                              const isMember = combo.memberRows.some((r) => r.id === id);
-                              await api.settings.assignComboMember(id, isMember ? null : combo.id);
+                            onToggleItem={async (item) => {
+                              const isMember = combo.memberRows.some((r) => r.id === item.rowId);
+                              await api.settings.assignComboMember(item.rowId, isMember ? null : combo.id);
                               await load();
                             }}
                             onCancel={() => setEditingComboId(null)}
@@ -453,9 +461,8 @@ function ProviderCard({
 /**
  * Reusable form for creating or editing a combo.
  *
- * In create mode: shows name + strategy fields + a checklist of all connections.
- * In edit mode (editMode=true): only the checklist is shown — name/strategy are
- * changed inline; individual checkboxes fire onToggleMember immediately.
+ * In create mode: name + strategy + "Add models" button that opens ModelPickerModal.
+ * In edit mode: only the member checklist via the modal.
  */
 function ComboForm({
   allRows,
@@ -463,127 +470,153 @@ function ComboForm({
   saving,
   name,
   strategy,
-  memberIds,
+  selectedItems,
   onName,
   onStrategy,
-  onToggleMember,
+  onToggleItem,
   onCancel,
   onSave,
   editMode = false,
+  serverModels = {},
 }: {
   allRows: import('@/lib/types').ModelProviderRow[];
   error: string | null;
   saving: boolean;
   name: string;
   strategy: string;
-  memberIds: Set<string>;
+  selectedItems: ModelPickerItem[];
   onName: (v: string) => void;
   onStrategy: (v: string) => void;
-  onToggleMember: (id: string) => void;
+  onToggleItem: (item: ModelPickerItem) => void;
   onCancel: () => void;
   onSave: () => Promise<void>;
   editMode?: boolean;
+  serverModels?: Record<string, { id: string; name: string }[]>;
 }) {
+  const [pickerOpen, setPickerOpen] = useState(false);
   const eligible = allRows.filter((r) => r.enabled);
 
   return (
-    <div className="rounded-2xl border border-surface-border bg-surface-raised p-4 space-y-4">
-      {!editMode ? (
-        <h3 className="text-callout font-semibold text-content">New combo</h3>
+    <>
+      {pickerOpen ? (
+        <ModelPickerModal
+          rows={eligible}
+          selected={selectedItems}
+          onToggle={onToggleItem}
+          onClose={() => setPickerOpen(false)}
+          serverModels={serverModels}
+        />
       ) : null}
-      {error ? <Alert tone="error">{error}</Alert> : null}
 
-      {!editMode ? (
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label htmlFor="combo-name" className="field-label">Name</label>
-            <input
-              id="combo-name"
-              type="text"
-              value={name}
-              onChange={(e) => onName(e.target.value)}
-              placeholder="e.g. Production rotation"
-              className="field-input mt-1"
-              required
-            />
+      <div className="rounded-2xl border border-surface-border bg-surface-raised p-4 space-y-4">
+        {!editMode ? (
+          <h3 className="text-callout font-semibold text-content">New combo</h3>
+        ) : null}
+        {error ? <Alert tone="error">{error}</Alert> : null}
+
+        {!editMode ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="combo-name" className="field-label">Name</label>
+              <input
+                id="combo-name"
+                type="text"
+                value={name}
+                onChange={(e) => onName(e.target.value)}
+                placeholder="e.g. Production rotation"
+                className="field-input mt-1"
+                required
+              />
+            </div>
+            <div>
+              <label htmlFor="combo-strategy" className="field-label">Strategy</label>
+              <select
+                id="combo-strategy"
+                value={strategy}
+                onChange={(e) => onStrategy(e.target.value)}
+                className="field-input mt-1"
+              >
+                {Object.entries(COMBO_STRATEGY_LABELS).map(([k, label]) => (
+                  <option key={k} value={k}>{label}</option>
+                ))}
+              </select>
+              <p className="field-hint mt-1">
+                {strategy === 'failover' && 'Try connections in order; move on only after a failure.'}
+                {strategy === 'round_robin' && 'Distribute requests evenly in turn.'}
+                {strategy === 'random' && 'Pick a connection at random each request.'}
+                {strategy === 'least_load' && 'Pick the connection with the fewest in-flight requests.'}
+              </p>
+            </div>
           </div>
-          <div>
-            <label htmlFor="combo-strategy" className="field-label">Strategy</label>
-            <select
-              id="combo-strategy"
-              value={strategy}
-              onChange={(e) => onStrategy(e.target.value)}
-              className="field-input mt-1"
-            >
-              {Object.entries(COMBO_STRATEGY_LABELS).map(([k, label]) => (
-                <option key={k} value={k}>{label}</option>
-              ))}
-            </select>
-            <p className="field-hint mt-1">
-              {strategy === 'failover' && 'Try connections in order; move on only after a failure.'}
-              {strategy === 'round_robin' && 'Distribute requests evenly in turn.'}
-              {strategy === 'random' && 'Pick a connection at random each request.'}
-              {strategy === 'least_load' && 'Pick the connection with the fewest in-flight requests.'}
+        ) : null}
+
+        {/* Selected models preview */}
+        <div>
+          <div className="flex items-center justify-between gap-3 mb-2">
+            <p className="field-label">
+              Models{selectedItems.length > 0 ? ` · ${selectedItems.length} selected` : ''}
             </p>
+            <button
+              type="button"
+              onClick={() => setPickerOpen(true)}
+              className="btn-secondary btn-sm"
+            >
+              <Plus className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+              {selectedItems.length > 0 ? 'Edit models' : 'Add models'}
+            </button>
           </div>
-        </div>
-      ) : null}
 
-      <div>
-        <p className="field-label mb-2">
-          {editMode ? 'Members — tick to add, untick to remove' : 'Connections to include'}
-        </p>
-        {eligible.length === 0 ? (
-          <p className="text-callout text-content-muted">
-            No active connections yet. Add provider connections first, then create a combo.
-          </p>
-        ) : (
-          <ul className="divide-y divide-surface-border rounded-xl border border-surface-border">
-            {eligible.map((row) => (
-              <li key={row.id}>
-                <label className="flex cursor-pointer items-start gap-3 px-3 py-2.5 transition-colors hover:bg-surface-overlay/50">
-                  <input
-                    type="checkbox"
-                    className="mt-0.5 shrink-0"
-                    checked={memberIds.has(row.id)}
-                    onChange={() => onToggleMember(row.id)}
-                  />
+          {selectedItems.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-surface-border px-4 py-5 text-center text-callout text-content-muted">
+              No models selected. Click <strong>Add models</strong> to pick from available providers.
+            </p>
+          ) : (
+            <ul className="divide-y divide-surface-border rounded-xl border border-surface-border">
+              {selectedItems.map((item) => (
+                <li key={`${item.rowId}-${item.modelId}`} className="flex items-center gap-3 px-3 py-2.5">
                   <div className="min-w-0 flex-1">
-                    <p className="text-callout font-medium text-content">{row.label}</p>
+                    <p className="text-callout font-medium text-content">{item.modelName}</p>
                     <p className="text-meta text-content-subtle">
-                      {row.providerId}
-                      {row.model ? <span className="font-mono"> · {row.model}</span> : null}
+                      {item.providerName}
+                      {item.rowLabel !== item.providerName ? ` · ${item.rowLabel}` : ''}
                     </p>
                   </div>
-                </label>
-              </li>
-            ))}
-          </ul>
+                  <button
+                    type="button"
+                    onClick={() => onToggleItem(item)}
+                    className="btn-ghost btn-sm text-state-failure"
+                  >
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {!editMode ? (
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={onCancel} className="btn-secondary btn-sm">
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={saving || !name.trim() || selectedItems.length === 0}
+              onClick={() => void onSave()}
+              className="btn-primary btn-sm"
+            >
+              {saving ? <Spinner className="h-3.5 w-3.5" /> : null}
+              Create combo
+            </button>
+          </div>
+        ) : (
+          <div className="flex justify-end">
+            <button type="button" onClick={onCancel} className="btn-secondary btn-sm">
+              Done
+            </button>
+          </div>
         )}
       </div>
-
-      {!editMode ? (
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={onCancel} className="btn-secondary btn-sm">
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={saving || !name.trim() || memberIds.size === 0}
-            onClick={() => void onSave()}
-            className="btn-primary btn-sm"
-          >
-            {saving ? <Spinner className="h-3.5 w-3.5" /> : null}
-            Create combo
-          </button>
-        </div>
-      ) : (
-        <div className="flex justify-end">
-          <button type="button" onClick={onCancel} className="btn-secondary btn-sm">
-            Done
-          </button>
-        </div>
-      )}
-    </div>
+    </>
   );
 }
