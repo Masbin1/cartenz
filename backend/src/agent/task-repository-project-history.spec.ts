@@ -217,7 +217,7 @@ describe('project history reaches both loops (ADR-080)', () => {
 
   it('gives the chat loop the project index', () => {
     const chat = workflow.slice(workflow.indexOf('private async implementChat'));
-    expect(chat).toMatch(/projectHistory: await this\.projectHistory\(snapshot\)/);
+    expect(chat).toMatch(/this\.projectHistory\(snapshot\)/);
   });
 
   it('gives both planning paths the same index', () => {
@@ -225,7 +225,7 @@ describe('project history reaches both loops (ADR-080)', () => {
     expect(planCalls).toHaveLength(2);
     for (const call of planCalls) {
       const args = call.slice(0, call.indexOf('});'));
-      expect(args).toMatch(/projectHistory: await this\.projectHistory\(snapshot\)/);
+      expect(args).toMatch(/this\.projectHistory\(snapshot\)/);
     }
   });
 

@@ -649,14 +649,11 @@ export class TaskRepository {
   ): Promise<ConversationTurn[]> {
     if (!sessionId) return [];
 
-    const [current] = await this.database.db
-      .select({ createdAt: agentTasks.createdAt })
-      .from(agentTasks)
-      .where(eq(agentTasks.id, taskId))
-      .limit(1);
-
-    if (!current) return [];
-
+    /**
+     * Single query with a correlated subquery instead of two serial round-trips.
+     * The subquery resolves the current task's createdAt so we can filter prior
+     * turns in one statement.
+     */
     const rows = await this.database.db
       .select({
         reference: agentTasks.reference,
@@ -673,7 +670,10 @@ export class TaskRepository {
       .where(
         and(
           eq(agentTasks.sessionId, sessionId),
-          lt(agentTasks.createdAt, current.createdAt),
+          lt(
+            agentTasks.createdAt,
+            sql`(SELECT created_at FROM agent_tasks WHERE id = ${taskId} LIMIT 1)`,
+          ),
         ),
       )
       .orderBy(asc(agentTasks.createdAt))

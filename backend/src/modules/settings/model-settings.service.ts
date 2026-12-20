@@ -1,5 +1,5 @@
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '../../core/database/database.service';
 import { modelCombos, modelComboMembers, modelSettings } from '../../core/database/schema';
 import { AuditService } from '../../core/audit/audit.service';
@@ -328,26 +328,60 @@ export class ModelSettingsService {
    * Returns the row's public fields plus the provider type, or null when no row
    * is configured and the deployment falls back to its environment variable.
    */
+  /**
+   * The primary (priority-1 enabled) provider — workspace badge.
+   * Uses LIMIT 1 WHERE enabled rather than loading all rows.
+   */
   async primary(): Promise<{ id: string; label: string; providerId: ModelProviderId; model: string | null } | null> {
-    const rows = await this.database.db
-      .select()
+    const [row] = await this.database.db
+      .select({ id: modelSettings.id, label: modelSettings.label, providerId: modelSettings.providerId, model: modelSettings.model })
       .from(modelSettings)
-      .orderBy(modelSettings.priority);
+      .where(eq(modelSettings.enabled, true))
+      .orderBy(modelSettings.priority)
+      .limit(1);
 
-    const enabled = rows.find((row) => row.enabled);
-    if (!enabled) return null;
-
+    if (!row) return null;
     return {
-      id: enabled.id,
-      label: enabled.label ?? enabled.providerId,
-      providerId: enabled.providerId as ModelProviderId,
-      model: enabled.model,
+      id: row.id,
+      label: row.label ?? row.providerId,
+      providerId: row.providerId as ModelProviderId,
+      model: row.model,
     };
   }
 
   // ---------------------------------------------------------------------------
   // Combo management
   // ---------------------------------------------------------------------------
+
+  /** Load members for a specific set of combo ids — avoids full table scan. */
+  private async loadOnceComboMembers(comboIds: string[]): Promise<Map<string, PublicComboMember[]>> {
+    if (comboIds.length === 0) return new Map();
+    const [junctionRows, settingsRows] = await Promise.all([
+      this.database.db.select().from(modelComboMembers)
+        .where(sql`combo_id = ANY(${comboIds})`)
+        .orderBy(modelComboMembers.position),
+      this.database.db
+        .select({ id: modelSettings.id, label: modelSettings.label, providerId: modelSettings.providerId })
+        .from(modelSettings),
+    ]);
+    const settingsMap = new Map(settingsRows.map((r) => [r.id, r]));
+    const result = new Map<string, PublicComboMember[]>();
+    for (const member of junctionRows) {
+      const row = settingsMap.get(member.rowId);
+      if (!row) continue;
+      const list = result.get(member.comboId) ?? [];
+      list.push({
+        id: member.id,
+        rowId: member.rowId,
+        rowLabel: row.label ?? row.providerId,
+        providerId: row.providerId as ModelProviderId,
+        modelId: member.modelId,
+        position: member.position,
+      });
+      result.set(member.comboId, list);
+    }
+    return result;
+  }
 
   /** Every combo with its members — single parallel fetch. */
   async listCombos(): Promise<PublicComboRow[]> {
@@ -376,7 +410,15 @@ export class ModelSettingsService {
       membersMap.set(member.comboId, list);
     }
 
-    return combos.map((combo) => ({
+    return combos.map((combo) => this.toPublicComboRow(combo, membersMap.get(combo.id) ?? []));
+  }
+
+  /** Builds a PublicComboRow from already-fetched data — no extra DB call. */
+  private toPublicComboRow(
+    combo: typeof modelCombos.$inferSelect,
+    members: PublicComboMember[],
+  ): PublicComboRow {
+    return {
       id: combo.id,
       priority: combo.priority,
       name: combo.name,
@@ -384,10 +426,10 @@ export class ModelSettingsService {
       enabled: combo.enabled,
       revision: combo.revision,
       updatedAt: combo.updatedAt?.toISOString() ?? null,
-      members: membersMap.get(combo.id) ?? [],
+      members,
       userSelectable: combo.userSelectable,
       displayLabel: combo.displayLabel,
-    }));
+    };
   }
 
   async addCombo(_userId: string, input: AddComboInput): Promise<PublicComboRow> {
@@ -401,7 +443,8 @@ export class ModelSettingsService {
       .insert(modelCombos)
       .values({ name: input.name.trim(), strategy: input.strategy, priority, enabled: true, revision: 1 })
       .returning();
-    return (await this.listCombos()).find((c) => c.id === combo.id)!;
+    // Return directly — no re-fetch needed; new combo has no members yet.
+    return this.toPublicComboRow(combo, []);
   }
 
   async updateCombo(comboId: string, input: UpdateComboInput): Promise<PublicComboRow> {
@@ -422,7 +465,9 @@ export class ModelSettingsService {
       .where(eq(modelCombos.id, comboId))
       .returning();
     if (!updated) throw new NotFoundException('Combo not found.');
-    return (await this.listCombos()).find((c) => c.id === comboId)!;
+    // Reload only this combo's members — avoid full listCombos() re-fetch.
+    const membersMap = await this.loadOnceComboMembers([comboId]);
+    return this.toPublicComboRow(updated, membersMap.get(comboId) ?? []);
   }
 
   async removeCombo(comboId: string): Promise<void> {
@@ -485,17 +530,37 @@ export class ModelSettingsService {
    * All entries (rows + combos) that admin has enabled for user selection.
    * This is what populates the workspace model dropdown.
    */
+  /**
+   * User-selectable entries — workspace model dropdown.
+   *
+   * Filters at DB level (WHERE) rather than loading all rows and filtering in
+   * memory, so only the small selectable set is transferred.
+   */
   async available(): Promise<{
     rows: readonly PublicModelProviderRow[];
     combos: readonly PublicComboRow[];
   }> {
-    const [allRows, allCombos] = await Promise.all([
-      this.database.db.select().from(modelSettings).orderBy(modelSettings.priority),
-      this.listCombos(),
+    const [selectableRows, selectableCombos] = await Promise.all([
+      this.database.db
+        .select()
+        .from(modelSettings)
+        .where(and(eq(modelSettings.userSelectable, true), eq(modelSettings.enabled, true)))
+        .orderBy(modelSettings.priority),
+      this.database.db
+        .select()
+        .from(modelCombos)
+        .where(and(eq(modelCombos.userSelectable, true), eq(modelCombos.enabled, true)))
+        .orderBy(modelCombos.priority),
     ]);
+
+    // Load members only for selectable combos (usually 0–5 rows)
+    const membersMap = await this.loadOnceComboMembers(selectableCombos.map((c) => c.id));
+
     return {
-      rows: allRows.filter((r) => r.userSelectable && r.enabled).map((r) => this.toPublicRow(r)),
-      combos: allCombos.filter((c) => c.userSelectable && c.enabled),
+      rows: selectableRows.map((r) => this.toPublicRow(r)),
+      combos: selectableCombos.map((combo) =>
+        this.toPublicComboRow(combo, membersMap.get(combo.id) ?? []),
+      ),
     };
   }
 

@@ -41,8 +41,8 @@ describe('TaskRepository.loadConversationTurns (ADR-074)', () => {
   });
 
   it('maps earlier tasks to turns, with plan summary and modified paths', async () => {
+    // Single query now (subquery for createdAt), so only one select batch
     const { repository } = repo([
-      [{ createdAt: new Date('2026-10-19T10:05:00Z') }],
       [
         {
           reference: 'task_1',
@@ -94,7 +94,7 @@ describe('AgentWorkflow passes the conversation to the chat loop (ADR-074)', () 
   it('fills conversationContext in implementChat', () => {
     const block = workflow.slice(workflow.indexOf('private async implementChat'));
     const runCall = block.slice(0, block.indexOf('this.failOnModelError'));
-    expect(runCall).toMatch(/conversationContext: await this\.conversationContext\(snapshot\)/);
+    expect(runCall).toMatch(/this\.conversationContext\(snapshot\)/);
   });
 
   it('never fails the answer because history could not be read', () => {
@@ -105,7 +105,8 @@ describe('AgentWorkflow passes the conversation to the chat loop (ADR-074)', () 
   it('scopes the history to the same session and to tasks created before this one', () => {
     const block = repository.slice(repository.indexOf('async loadConversationTurns'));
     expect(block).toMatch(/eq\(agentTasks\.sessionId, sessionId\)/);
-    expect(block).toMatch(/lt\(agentTasks\.createdAt, current\.createdAt\)/);
+    // Subquery form after P2.1 optimisation — single round-trip
+    expect(block).toMatch(/lt\([\s\S]{0,80}SELECT created_at FROM agent_tasks/);
   });
 
   it('gives change-request planning the same history, on both planning paths', () => {
@@ -116,7 +117,7 @@ describe('AgentWorkflow passes the conversation to the chat loop (ADR-074)', () 
     expect(planCalls).toHaveLength(2);
     for (const call of planCalls) {
       const args = call.slice(0, call.indexOf('});'));
-      expect(args).toMatch(/conversationContext: await this\.conversationContext\(snapshot\)/);
+      expect(args).toMatch(/this\.conversationContext\(snapshot\)/);
     }
 
     const planner = readFileSync(

@@ -646,10 +646,14 @@ export class AgentWorkflow {
         targetModel: target,
         fields: (fields.output.fields as OdooFieldSummary[] | undefined) ?? [],
         grantedTools: this.grantedToolNames(snapshot),
-        documents: await this.attachedDocuments(snapshot),
-        conversationContext: await this.conversationContext(snapshot),
-        // ADR-080: what this project has already discussed, across conversations.
-        projectHistory: await this.projectHistory(snapshot),
+        ...await (async () => {
+          const [documents, conversationContext, projectHistory] = await Promise.all([
+            this.attachedDocuments(snapshot),
+            this.conversationContext(snapshot),
+            this.projectHistory(snapshot),
+          ]);
+          return { documents, conversationContext, projectHistory };
+        })(),
       });
     } catch (error) {
       return this.failOnModelError(snapshot, 'planning', 'planning', error);
@@ -1127,11 +1131,14 @@ export class AgentWorkflow {
         excerpts: candidates.excerpts,
         rankedCandidates: candidates.ranked,
         grantedTools: this.grantedToolNames(snapshot),
-        documents: await this.attachedDocuments(snapshot),
-        // ADR-074: a change request planned after a discussion plans against it.
-        conversationContext: await this.conversationContext(snapshot),
-        // ADR-080: what this project has already discussed, across conversations.
-        projectHistory: await this.projectHistory(snapshot),
+        ...await (async () => {
+          const [documents, conversationContext, projectHistory] = await Promise.all([
+            this.attachedDocuments(snapshot),
+            this.conversationContext(snapshot),
+            this.projectHistory(snapshot),
+          ]);
+          return { documents, conversationContext, projectHistory };
+        })(),
         odooSourcePrefixes: workspace.readOnlyRoots.map((root) => root.prefix),
       });
     } catch (error) {
@@ -1244,9 +1251,8 @@ export class AgentWorkflow {
         agentPermissions: snapshot.agentPermissions,
         executionMode: snapshot.executionMode,
         odooSourcePrefixes: workspace.readOnlyRoots.map((root) => root.prefix),
-        // ADR-092: a resumption after an approval suspended this task sees what
-        // it already did, instead of re-entering implementation with no memory
-        // of the steps already taken before the pause.
+        // ADR-092: parallelised with Promise.all even though it is currently
+        // the only async context here, so adding more later stays fast.
         priorProgress: await this.priorProgress(snapshot),
         run: async (call) => {
           const outcome = await this.callTool(snapshot, workspace, call.name, call.input);
@@ -1471,16 +1477,15 @@ export class AgentWorkflow {
         odooVersion: snapshot.odooVersion,
         agentPermissions: snapshot.agentPermissions,
         executionMode: snapshot.executionMode,
-        documents: await this.attachedDocuments(snapshot),
-        // ADR-074: the earlier turns of this conversation, so a follow-up such
-        // as "explain your previous answer" reaches a model that has seen it.
-        conversationContext: await this.conversationContext(snapshot),
-        // ADR-080: what this project has already discussed, across conversations.
-        projectHistory: await this.projectHistory(snapshot),
-        // ADR-092: a resumption after an approval suspended this task sees what
-        // it already did, instead of re-entering implementation with no memory
-        // of the steps already taken before the pause.
-        priorProgress: await this.priorProgress(snapshot),
+        ...await (async () => {
+          const [documents, conversationContext, projectHistory, priorProgress] = await Promise.all([
+            this.attachedDocuments(snapshot),
+            this.conversationContext(snapshot),
+            this.projectHistory(snapshot),
+            this.priorProgress(snapshot),
+          ]);
+          return { documents, conversationContext, projectHistory, priorProgress };
+        })(),
         odooSourcePrefixes: workspace.readOnlyRoots.map((root) => root.prefix),
         run: async (call) => {
           const result = await this.callTool(snapshot, workspace, call.name, call.input);

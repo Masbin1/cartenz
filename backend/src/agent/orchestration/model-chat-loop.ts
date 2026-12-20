@@ -207,6 +207,7 @@ export class ChatLoop {
       execute,
       maxSteps: this.config.ai.maxSteps,
       maxToolCalls: this.config.ai.maxToolCalls,
+      maxTokens: this.config.ai.maxTokensChat,
     });
 
     this.logger.log(

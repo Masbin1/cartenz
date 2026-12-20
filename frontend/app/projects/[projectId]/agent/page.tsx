@@ -155,6 +155,22 @@ export default function AgentWorkspacePage() {
     [projectId, router],
   );
 
+  /** availableModels rarely changes — cache in sessionStorage for 5 min. */
+  const getCachedAvailable = useCallback(async (): Promise<AvailableModels> => {
+    const CACHE_KEY = 'cartenz:available-models';
+    const TTL_MS = 5 * 60 * 1000;
+    try {
+      const raw = sessionStorage.getItem(CACHE_KEY);
+      if (raw) {
+        const { data, ts } = JSON.parse(raw) as { data: AvailableModels; ts: number };
+        if (Date.now() - ts < TTL_MS) return data;
+      }
+    } catch { /* ignore parse errors */ }
+    const data = await api.settings.availableModels();
+    try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ data, ts: Date.now() })); } catch { /* ignore quota */ }
+    return data;
+  }, []);
+
   const loadProject = useCallback(async () => {
     try {
       const [detail, sessionList, environmentList, documentList, primary, avail] = await Promise.all([
@@ -163,7 +179,7 @@ export default function AgentWorkspacePage() {
         api.projects.environments(projectId),
         api.documents.list(projectId),
         api.settings.primaryProvider(),
-        api.settings.availableModels(),
+        getCachedAvailable(),
       ]);
       setProject(detail);
       setSessions(sessionList);
@@ -194,7 +210,7 @@ export default function AgentWorkspacePage() {
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'The project could not be loaded.');
     }
-  }, [projectId]);
+  }, [projectId, getCachedAvailable]);
 
   /**
    * Loads the open conversation's requests. A null session is a conversation

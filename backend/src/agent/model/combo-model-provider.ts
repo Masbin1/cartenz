@@ -202,9 +202,14 @@ export class ComboModelProvider implements ModelProvider {
     try {
       return await this.tryFrom(start, operation, run);
     } finally {
-      // Decrement regardless of outcome so load counters do not drift upward.
-      const current = await this.redis!.decr(loadKey);
-      if (current < 0) await this.redis!.set(loadKey, 0);
+      // Atomic decrement with floor 0 — single Lua roundtrip, no negative drift.
+      await (this.redis as unknown as {
+        eval(script: string, numkeys: number, ...args: string[]): Promise<number>;
+      }).eval(
+        `local v = redis.call('DECR', KEYS[1]); if v < 0 then redis.call('SET', KEYS[1], '0') end; return v`,
+        1,
+        loadKey,
+      );
     }
   }
 

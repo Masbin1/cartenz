@@ -55,11 +55,18 @@ function makeRedis(initial = 0): FakeRedis {
     async mget(...keys: string[]): Promise<(string | null)[]> {
       return keys.map((k) => (loads[k] !== undefined ? String(loads[k]) : null));
     },
-    async eval(_script: string, _numkeys: number, _key: string, nStr: string): Promise<number> {
-      // Simulate: local v = INCR(key); return (v - 1) % n
-      counter++;
-      const n = parseInt(nStr, 10);
-      return (counter - 1) % n;
+    async eval(script: string, _numkeys: number, key: string, nStr?: string): Promise<number> {
+      if (nStr !== undefined) {
+        // Round-robin: INCR then (v-1) % n
+        counter++;
+        const n = parseInt(nStr, 10);
+        return (counter - 1) % n;
+      } else {
+        // Least-load decrement: DECR with floor 0
+        loads[key] = Math.max(0, (loads[key] ?? 1) - 1);
+        return loads[key];
+      }
+      void script;
     },
     getLoads: () => loads,
     getCounter: () => counter,

@@ -96,6 +96,17 @@ const environmentSchema = z.object({
   AI_MAX_STEPS: z.coerce.number().int().min(1).max(200).default(30),
   AI_MAX_TOOL_CALLS: z.coerce.number().int().min(1).max(500).default(60),
   AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(256).max(64000).default(8000),
+  /**
+   * Per-operation output token ceilings (ADR-057 addendum).
+   *
+   * Planning produces a structured JSON object — 4096 tokens is enough for
+   * plans with 20+ steps. Structured checks (connectivity, classification)
+   * need far less. Chat answers can be longer but still bounded.
+   * Defaults are conservative; operators can raise them via env.
+   */
+  AI_MAX_TOKENS_PLANNING: z.coerce.number().int().min(256).max(32000).default(4096),
+  AI_MAX_TOKENS_STRUCTURED: z.coerce.number().int().min(64).max(8000).default(2048),
+  AI_MAX_TOKENS_CHAT: z.coerce.number().int().min(256).max(64000).default(8000),
   AI_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(5000).max(1800000).default(120000),
   /** 0 for the most deterministic output, which is what a code change wants. */
   AI_TEMPERATURE: z.coerce.number().min(0).max(2).default(0),
@@ -749,6 +760,9 @@ export interface AppConfig {
     readonly maxSteps: number;
     readonly maxToolCalls: number;
     readonly maxOutputTokens: number;
+    readonly maxTokensPlanning: number;
+    readonly maxTokensStructured: number;
+    readonly maxTokensChat: number;
     readonly requestTimeoutMs: number;
     readonly temperature: number;
   };
@@ -1265,6 +1279,9 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
       maxSteps: env.AI_MAX_STEPS,
       maxToolCalls: env.AI_MAX_TOOL_CALLS,
       maxOutputTokens: env.AI_MAX_OUTPUT_TOKENS,
+      maxTokensPlanning: env.AI_MAX_TOKENS_PLANNING,
+      maxTokensStructured: env.AI_MAX_TOKENS_STRUCTURED,
+      maxTokensChat: env.AI_MAX_TOKENS_CHAT,
       requestTimeoutMs: env.AI_REQUEST_TIMEOUT_MS,
       temperature: env.AI_TEMPERATURE,
     },

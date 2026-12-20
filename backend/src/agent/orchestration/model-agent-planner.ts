@@ -1,4 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { APP_CONFIG } from '../../core/config/config.module';
+import type { AppConfig } from '../../core/config/configuration';
 import { type PromptPart } from '../model/model-provider.interface';
 import { ModelProviderResolver } from '../model/model-provider-resolver';
 import { buildSystemPrompt } from '../model/prompt-assembly';
@@ -135,7 +137,10 @@ export interface PlanningOutcome {
 export class ModelAgentPlanner {
   private readonly logger = new Logger(ModelAgentPlanner.name);
 
-  constructor(private readonly providers: ModelProviderResolver) {}
+  constructor(
+    private readonly providers: ModelProviderResolver,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+  ) {}
 
   async createPlan(input: ModelPlanningInput): Promise<PlanningOutcome> {
     // ADR-055: a local-only project keeps the planning call on on-host models.
@@ -159,6 +164,7 @@ export class ModelAgentPlanner {
       parts: this.buildParts(input),
       schema: implementationPlanSchema,
       schemaName: 'ImplementationPlan',
+      maxTokens: this.config.ai.maxTokensPlanning,
     });
 
     const plan: ImplementationPlan = {
@@ -256,6 +262,7 @@ export class ModelAgentPlanner {
       parts,
       schema: odooOnlinePlanSchema,
       schemaName: 'OdooOnlinePlan',
+      maxTokens: this.config.ai.maxTokensPlanning,
     });
 
     const plan: ImplementationPlan = {
