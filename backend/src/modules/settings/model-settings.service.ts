@@ -1,5 +1,5 @@
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { DatabaseService } from '../../core/database/database.service';
 import { modelCombos, modelComboMembers, modelSettings } from '../../core/database/schema';
 import { AuditService } from '../../core/audit/audit.service';
@@ -358,7 +358,7 @@ export class ModelSettingsService {
     if (comboIds.length === 0) return new Map();
     const [junctionRows, settingsRows] = await Promise.all([
       this.database.db.select().from(modelComboMembers)
-        .where(sql`combo_id = ANY(${comboIds})`)
+        .where(inArray(modelComboMembers.comboId, comboIds))
         .orderBy(modelComboMembers.position),
       this.database.db
         .select({ id: modelSettings.id, label: modelSettings.label, providerId: modelSettings.providerId })
