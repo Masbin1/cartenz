@@ -1,5 +1,6 @@
 'use client';
 
+import React from 'react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, Layers, Play, Plus, Trash2, Zap } from 'lucide-react';
@@ -11,10 +12,13 @@ import { COMBO_STRATEGY_LABELS } from '@/lib/types';
 import {
   PROVIDERS_CATALOG,
   connectionSummary,
+  findProvider,
+  providerKeyOf,
   rowsFor,
   type ProviderEntry,
   type ProviderGroup,
 } from '@/lib/providers-catalog';
+import { PROVIDER_MODELS } from '@/lib/provider-models';
 import { AppShell } from '@/components/ui/app-shell';
 import { PageHeader } from '@/components/ui/page';
 import { Alert } from '@/components/ui/alert';
@@ -62,6 +66,7 @@ export default function ProvidersPage() {
   const [newComboMembers, setNewComboMembers] = useState<ModelPickerItem[]>([]);
   const [savingCombo, setSavingCombo] = useState(false);
   const [expandedComboId, setExpandedComboId] = useState<string | null>(null);
+  const [showUserModelPicker, setShowUserModelPicker] = useState(false);
 
   const canEdit = user?.isAdmin ?? false;
 
@@ -252,11 +257,7 @@ export default function ProvidersPage() {
                             <span className="rounded-full bg-surface-overlay px-2 py-0.5 text-caption text-content-muted">
                               {COMBO_STRATEGY_LABELS[combo.strategy]}
                             </span>
-                            {combo.userSelectable ? (
-                              <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-semibold text-accent">
-                                User pick
-                              </span>
-                            ) : null}
+
                             {!combo.enabled ? (
                               <span className="rounded-full bg-surface-overlay px-2 py-0.5 text-caption text-state-failure">
                                 Disabled
@@ -279,17 +280,7 @@ export default function ProvidersPage() {
                         >
                           Edit
                         </button>
-                        <button
-                          type="button"
-                          className={`btn-ghost btn-sm ${combo.userSelectable ? 'text-accent' : ''}`}
-                          title={combo.userSelectable ? 'Remove from user picks' : 'Allow users to pick this combo'}
-                          onClick={async () => {
-                            await api.settings.setComboSelectable(combo.id, !combo.userSelectable);
-                            await load();
-                          }}
-                        >
-                          {combo.userSelectable ? 'User pick ✓' : 'Allow pick'}
-                        </button>
+
                         <button
                           type="button"
                           className="btn-ghost btn-sm"
@@ -388,6 +379,60 @@ export default function ProvidersPage() {
               <p className="rounded-2xl border border-dashed border-surface-border px-4 py-8 text-center text-callout text-content-muted">
                 No combos yet. Create one above to group provider connections.
               </p>
+            )}
+          </section>
+        ) : null}
+
+        {list && canEdit ? (
+          <section aria-labelledby="user-models-title" className="space-y-4">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <h2 id="user-models-title" className="text-title text-content">
+                  Models for users
+                </h2>
+                <p className="mt-1 text-callout text-content-muted">
+                  Which models users can explicitly pick in the workspace. Add from any connected provider.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowUserModelPicker(true)}
+                className="btn-secondary shrink-0"
+              >
+                <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                Manage models
+              </button>
+            </div>
+
+            {showUserModelPicker ? (
+              <UserModelPickerPanel
+                rows={list.rows}
+                onClose={() => setShowUserModelPicker(false)}
+                onSaved={load}
+              />
+            ) : null}
+
+            {/* Show currently selectable entries */}
+            {list.rows.filter((r) => r.userSelectable).length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-surface-border px-4 py-6 text-center text-callout text-content-muted">
+                No models enabled yet. Click <strong>Manage models</strong> to allow users to pick.
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {list.rows.filter((r) => r.userSelectable).flatMap((row) => {
+                  const key = providerKeyOf(row);
+                  const catalogue = PROVIDER_MODELS[key];
+                  const all = catalogue?.models ?? (row.model ? [{ id: row.model, name: row.model }] : []);
+                  const shown = row.allowedModels?.length > 0 ? all.filter((m) => row.allowedModels.includes(m.id)) : all;
+                  return shown.map((m) => (
+                    <span key={`${row.id}:${m.id}`} className="inline-flex items-center gap-1.5 rounded-full border border-surface-border bg-surface-raised px-3 py-1 text-callout text-content">
+                      <Zap className="h-3 w-3 text-accent" aria-hidden="true" />
+                      {m.name}
+                      <span className="text-content-subtle text-meta">({row.label})</span>
+                    </span>
+                  ));
+                })}
+              </div>
             )}
           </section>
         ) : null}
@@ -629,5 +674,164 @@ function ComboForm({
         )}
       </div>
     </>
+  );
+}
+
+/**
+ * Panel for managing which models are available to users in the workspace dropdown.
+ * Shows all models from all connected providers; admin ticks/unticks each.
+ * Saves per-connection: marks the connection userSelectable=true with an allowedModels list.
+ */
+function UserModelPickerPanel({
+  rows,
+  onClose,
+  onSaved,
+}: {
+  rows: import('@/lib/types').ModelProviderRow[];
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  // Build initial selection from existing userSelectable rows
+  const initial = React.useMemo(() => {
+    const set = new Set<string>();
+    for (const row of rows) {
+      if (!row.userSelectable) continue;
+      const key = providerKeyOf(row);
+      const catalogue = PROVIDER_MODELS[key];
+      const all = catalogue?.models ?? (row.model ? [{ id: row.model, name: row.model }] : []);
+      const allowed = row.allowedModels?.length > 0 ? row.allowedModels : all.map((m) => m.id);
+      for (const id of allowed) set.add(`${row.id}:${id}`);
+    }
+    return set;
+  }, [rows]);
+
+  const [selected, setSelected] = React.useState<Set<string>>(new Set(initial));
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const toggle = (rowId: string, modelId: string) => {
+    const key = `${rowId}:${modelId}`;
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      // Group selected by rowId
+      const byRow = new Map<string, string[]>();
+      for (const key of selected) {
+        const [rowId, modelId] = key.split(':');
+        const list = byRow.get(rowId) ?? [];
+        list.push(modelId);
+        byRow.set(rowId, list);
+      }
+
+      // For each row: set userSelectable=true + allowedModels if any selected,
+      // or userSelectable=false if none selected
+      const allRowIds = new Set(rows.map((r) => r.id));
+      for (const rowId of allRowIds) {
+        const models = byRow.get(rowId) ?? [];
+        const row = rows.find((r) => r.id === rowId);
+        if (!row) continue;
+        const key = providerKeyOf(row);
+        const catalogue = PROVIDER_MODELS[key];
+        const totalModels = catalogue?.models.length ?? 1;
+        // If all models selected → allowedModels=[] (allow all), userSelectable=true
+        // If some → allowedModels=[...], userSelectable=true
+        // If none → userSelectable=false
+        if (models.length > 0) {
+          const allowedModels = models.length === totalModels ? [] : models;
+          await api.settings.setRowSelectable(rowId, true, row.displayLabel, allowedModels);
+        } else if (row.userSelectable) {
+          await api.settings.setRowSelectable(rowId, false);
+        }
+      }
+
+      await onSaved();
+      onClose();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'Could not save.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const eligible = rows.filter((r) => r.enabled);
+
+  // Group by provider
+  const groups = React.useMemo(() => {
+    const map = new Map<string, { providerKey: string; providerName: string; row: import('@/lib/types').ModelProviderRow; models: { id: string; name: string }[] }[]>();
+    for (const row of eligible) {
+      const key = providerKeyOf(row);
+      const entry = findProvider(key);
+      const name = entry?.name ?? row.label;
+      const catalogue = PROVIDER_MODELS[key];
+      const models = catalogue?.models ?? (row.model ? [{ id: row.model, name: row.model }] : []);
+      if (models.length === 0) continue;
+      const list = map.get(key) ?? [];
+      list.push({ providerKey: key, providerName: name, row, models });
+      map.set(key, list);
+    }
+    return [...map.entries()].map(([k, v]) => ({ providerKey: k, providerName: v[0].providerName, connections: v }));
+  }, [eligible]);
+
+  return (
+    <div className="rounded-2xl border border-surface-border bg-surface-raised p-5 space-y-5">
+      <div className="flex items-center justify-between">
+        <p className="text-callout font-semibold text-content">Select models users can pick</p>
+        <div className="flex gap-2">
+          <button type="button" onClick={onClose} className="btn-secondary btn-sm">Cancel</button>
+          <button type="button" onClick={() => void save()} disabled={saving} className="btn-primary btn-sm">
+            {saving ? 'Saving…' : 'Save'}
+          </button>
+        </div>
+      </div>
+      {error ? <Alert tone="error">{error}</Alert> : null}
+      <p className="text-meta text-content-subtle">
+        Tick to show a model in the workspace dropdown. Leave all unticked to hide the dropdown entirely.
+      </p>
+      <div className="space-y-6">
+        {groups.map((group) => (
+          <div key={group.providerKey}>
+            <p className="mb-2 text-callout font-semibold text-content">{group.providerName}</p>
+            {group.connections.map(({ row, models }) => (
+              <div key={row.id} className="mb-3">
+                {group.connections.length > 1 ? (
+                  <p className="mb-1 text-meta text-content-subtle">{row.label}</p>
+                ) : null}
+                <div className="flex flex-wrap gap-2">
+                  {models.map((model) => {
+                    const sel = selected.has(`${row.id}:${model.id}`);
+                    return (
+                      <button
+                        key={model.id}
+                        type="button"
+                        onClick={() => toggle(row.id, model.id)}
+                        className={[
+                          'rounded-lg border px-3 py-1.5 text-callout transition-colors',
+                          sel
+                            ? 'border-accent bg-accent/10 font-medium text-accent'
+                            : 'border-surface-border bg-surface-overlay text-content hover:border-accent/50',
+                        ].join(' ')}
+                      >
+                        {model.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        ))}
+        {groups.length === 0 ? (
+          <p className="text-callout text-content-muted">No connected providers found. Add provider connections first.</p>
+        ) : null}
+      </div>
+    </div>
   );
 }
