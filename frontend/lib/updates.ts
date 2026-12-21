@@ -37,6 +37,29 @@ export interface UpdateEntry {
 
 export const UPDATES: readonly UpdateEntry[] = [
   {
+    id: '2026-12-20-token-usage',
+    date: '2026-12-20',
+    title: 'Token usage',
+    summary: 'A new Usage page shows how many AI tokens are being used, by provider, by project and by task.',
+    items: [
+      {
+        kind: 'new',
+        title: 'Usage page',
+        detail:
+          'Usage, in the sidebar, shows the tokens used this month and in total, a daily chart for the last 7, 30 or 90 days, ' +
+          'and a breakdown by AI provider, by project and by task. Only counts, models and timings are shown, never the content of a conversation.',
+        audience: 'everyone',
+      },
+      {
+        kind: 'improved',
+        title: 'Faster model selection',
+        detail:
+          'Cartenz now looks up the configured AI providers and combos once and reuses the result, so a task starts on its model sooner.',
+        audience: 'admins',
+      },
+    ],
+  },
+  {
     id: '2026-12-20-choose-model',
     date: '2026-12-20',
     title: 'Choose the model for a task',
