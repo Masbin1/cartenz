@@ -872,6 +872,68 @@ export interface ClaudeSignInStart {
 /** The same two values start a Codex sign-in. */
 export type CodexSignInStart = ClaudeSignInStart;
 
+// ---------------------------------------------------------------------------
+// Usage types
+// ---------------------------------------------------------------------------
+
+export interface UsageSummary {
+  allTime: {
+    totalCalls: number;
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+    durationMs: number;
+  };
+  thisMonth: {
+    totalCalls: number;
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+  };
+  byProvider: {
+    providerId: string;
+    model: string;
+    calls: number;
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+  }[];
+}
+
+export interface DailyUsagePoint {
+  date: string;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  calls: number;
+}
+
+export interface ProjectUsageRow {
+  projectId: string;
+  projectName: string;
+  tasks: number;
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  durationMs: number;
+}
+
+export interface TaskUsageRow {
+  taskId: string;
+  taskReference: string;
+  projectId: string;
+  projectName: string;
+  providerId: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  durationMs: number;
+  calls: number;
+  createdAt: string;
+}
+
 /** Routing strategies for a combo. */
 export type ComboStrategy = 'failover' | 'round_robin' | 'random' | 'least_load';
 

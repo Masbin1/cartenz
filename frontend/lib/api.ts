@@ -21,6 +21,10 @@ import type {
   CodexSignInStart,
   ModelProviderId,
   AvailableModels,
+  DailyUsagePoint,
+  ProjectUsageRow,
+  TaskUsageRow,
+  UsageSummary,
   ModelComboRow,
   ModelProviderList,
   ModelProviderRow,
@@ -703,6 +707,17 @@ export const api = {
       ),
 
     auditLogs: (limit = 50) => request<AuditLogEntry[]>(`/settings/audit-logs?limit=${limit}`),
+  },
+
+  usage: {
+    summary: () => request<UsageSummary>('/usage/summary'),
+    projects: () => request<ProjectUsageRow[]>('/usage/projects'),
+    daily: (days?: number) =>
+      request<DailyUsagePoint[]>(`/usage/daily${days ? `?days=${days}` : ''}`),
+    tasks: (limit?: number, offset?: number) =>
+      request<{ rows: TaskUsageRow[]; total: number }>(
+        `/usage/tasks?limit=${limit ?? 50}&offset=${offset ?? 0}`,
+      ),
   },
 
   projects: {

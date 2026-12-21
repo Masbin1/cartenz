@@ -19,6 +19,7 @@ import { EstateModule } from './modules/estate/estate.module';
 import { ProjectAccessModule } from './modules/project-access/project-access.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { TasksModule } from './modules/tasks/tasks.module';
+import { UsageModule } from './modules/usage/usage.module';
 import { ApprovalsModule } from './modules/approvals/approvals.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { AiOfficeModule } from './modules/ai-office/ai-office.module';
@@ -57,6 +58,7 @@ import { BrowserModule } from './modules/browser/browser.controller';
     DocumentsModule,
     AgentModule,
     TasksModule,
+    UsageModule,
     ApprovalsModule,
     NotificationsModule,
     AiOfficeModule,
