@@ -107,6 +107,9 @@ export class TasksService {
         repositoryUrl: projects.repositoryUrl,
         name: projects.name,
         localProviderOnly: projects.localProviderOnly,
+        preferredModelEntryId: projects.preferredModelEntryId,
+        preferredModelEntryKind: projects.preferredModelEntryKind,
+        preferredModelOverride: projects.preferredModelOverride,
       })
       .from(projects)
       .where(eq(projects.id, projectId))
@@ -268,6 +271,11 @@ export class TasksService {
       ? await this.assertSessionBelongsToProject(dto.sessionId, projectId)
       : await this.openSession(projectId, user.userId, dto.prompt);
 
+    // Effective model: task-level wins, then project preferred, then auto (null)
+    const effectiveModelEntryId = dto.modelEntryId ?? project.preferredModelEntryId ?? null;
+    const effectiveModelEntryKind = (dto.modelEntryKind ?? project.preferredModelEntryKind ?? null) as 'row' | 'combo' | null;
+    const effectiveModelOverride = dto.modelOverride ?? project.preferredModelOverride ?? null;
+
     const task = await this.insertTask({
       projectId,
       sessionId,
@@ -276,9 +284,9 @@ export class TasksService {
       kind,
       environmentId: environment.id,
       attachedDocumentIds,
-      modelEntryId: dto.modelEntryId ?? null,
-      modelEntryKind: dto.modelEntryKind ?? null,
-      modelOverride: dto.modelOverride ?? null,
+      modelEntryId: effectiveModelEntryId,
+      modelEntryKind: effectiveModelEntryKind,
+      modelOverride: effectiveModelOverride,
     });
 
     await this.audit.record({

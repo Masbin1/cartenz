@@ -2,6 +2,8 @@
 
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { PROVIDER_MODELS } from '@/lib/provider-models';
+import { providerKeyOf } from '@/lib/providers-catalog';
 import { GitBranch, Lock, RefreshCw } from 'lucide-react';
 import { useRequireAuth } from '@/lib/auth';
 import { ApiError, api } from '@/lib/api';
@@ -63,6 +65,14 @@ export default function ProjectSettingsPage() {
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [permissions, setPermissions] = useState<Record<string, boolean>>({});
   const [localOnly, setLocalOnly] = useState(false);
+  const [preferredModel, setPreferredModel] = useState<{
+    entryId: string | null;
+    entryKind: 'row' | 'combo' | null;
+    modelOverride: string | null;
+    label: string;
+  }>({ entryId: null, entryKind: null, modelOverride: null, label: '' });
+  const [available, setAvailable] = useState<import('@/lib/types').AvailableModels | null>(null);
+  const [savingPreferred, setSavingPreferred] = useState(false);
   const [boundarySaving, setBoundarySaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -98,13 +108,26 @@ export default function ProjectSettingsPage() {
 
   const load = useCallback(async () => {
     try {
-      const [detail, environmentList] = await Promise.all([
+      const [detail, environmentList, avail] = await Promise.all([
         api.projects.get(projectId),
         api.projects.environments(projectId),
+        api.settings.availableModels(),
       ]);
       setProject(detail);
       setPermissions(detail.agentPermissions);
       setLocalOnly(detail.localProviderOnly);
+      setAvailable(avail);
+      if (detail.preferredModelEntryId) {
+        // Build label from available rows/combos
+        const row = avail.rows.find((r) => r.id === detail.preferredModelEntryId);
+        const combo = avail.combos.find((c) => c.id === detail.preferredModelEntryId);
+        setPreferredModel({
+          entryId: detail.preferredModelEntryId,
+          entryKind: detail.preferredModelEntryKind ?? null,
+          modelOverride: detail.preferredModelOverride ?? null,
+          label: combo?.displayLabel ?? combo?.name ?? row?.displayLabel ?? row?.label ?? detail.preferredModelEntryId,
+        });
+      }
       setEnvironments(environmentList);
       setBranchDraft((previous) => (previous === '' ? detail.defaultBranch : previous));
 
@@ -695,6 +718,96 @@ export default function ProjectSettingsPage() {
           </SettingsGroup>
 
           <SettingsGroup
+            title="Default model"
+            description="Which model this project uses by default. Leave on Auto to follow the global AI provider chain."
+            aside={canEdit ? 'Saved immediately.' : 'Admin role required to change.'}
+          >
+            <div className="panel px-5 py-5 sm:px-6 space-y-3">
+              {available && (available.rows.length + available.combos.length) > 0 ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  <select
+                    value={preferredModel.entryId
+                      ? preferredModel.modelOverride
+                        ? `row:${preferredModel.entryId}:${preferredModel.modelOverride}`
+                        : `combo:${preferredModel.entryId}`
+                      : 'auto'}
+                    disabled={!canEdit || savingPreferred}
+                    onChange={async (e) => {
+                      const val = e.target.value;
+                      let entryId: string | null = null;
+                      let entryKind: 'row' | 'combo' | null = null;
+                      let modelOverride: string | null = null;
+                      let label = '';
+                      if (val !== 'auto') {
+                        if (val.startsWith('combo:')) {
+                          entryId = val.slice(6);
+                          entryKind = 'combo';
+                          const combo = available.combos.find((c) => c.id === entryId);
+                          label = combo?.displayLabel ?? combo?.name ?? entryId;
+                        } else {
+                          const [, rowId, modelId] = val.split(':');
+                          entryId = rowId;
+                          entryKind = 'row';
+                          modelOverride = modelId;
+                          const row = available.rows.find((r) => r.id === rowId);
+                          label = `${modelId} (${row?.label ?? rowId})`;
+                        }
+                      }
+                      setPreferredModel({ entryId, entryKind, modelOverride, label });
+                      setSavingPreferred(true);
+                      try {
+                        await api.projects.update(projectId, {
+                          preferredModelEntryId: entryId,
+                          preferredModelEntryKind: entryKind,
+                          preferredModelOverride: modelOverride,
+                        });
+                        setNotice(entryId ? `Default model set to ${label}.` : 'Default model cleared — using global chain.');
+                      } catch { setError('Could not save preference.'); }
+                      finally { setSavingPreferred(false); }
+                    }}
+                    className="h-9 max-w-[16rem] truncate rounded-xl border border-surface-border bg-surface-raised px-3 text-callout text-content"
+                  >
+                    <option value="auto">Auto (global chain)</option>
+                    {available.rows.map((row) => {
+                      const key = providerKeyOf(row);
+                      const catalogue = PROVIDER_MODELS[key];
+                      const all = catalogue?.models ?? (row.model ? [{ id: row.model, name: row.model }] : []);
+                      const shown = row.allowedModels?.length > 0 ? all.filter((m: { id: string }) => row.allowedModels.includes(m.id)) : all;
+                      if (shown.length === 0) return null;
+                      return (
+                        <optgroup key={row.id} label={row.displayLabel ?? row.label}>
+                          {shown.map((m: { id: string; name: string }) => (
+                            <option key={m.id} value={`row:${row.id}:${m.id}`}>{m.name}</option>
+                          ))}
+                        </optgroup>
+                      );
+                    })}
+                    {available.combos.length > 0 && (
+                      <optgroup label="Combos">
+                        {available.combos.map((combo) => (
+                          <option key={combo.id} value={`combo:${combo.id}`}>
+                            {combo.displayLabel ?? combo.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
+                  {savingPreferred ? <Spinner className="h-4 w-4 text-content-subtle" /> : null}
+                </div>
+              ) : (
+                <p className="text-callout text-content-muted">
+                  No user-selectable models configured.{' '}
+                  <a href="/providers" className="text-accent hover:underline">Set up models for users</a>{' '}
+                  in AI providers first.
+                </p>
+              )}
+              <p className="text-meta text-content-subtle">
+                Users can still override this per task from the workspace dropdown.
+              </p>
+            </div>
+          </SettingsGroup>
+
+          {project?.projectType !== 'odoo_online' ? <SettingsGroup
             title="Environments"
             description="On Odoo.sh an environment is a branch. A task may target a staging or development environment; one marked production is refused, because that branch is the live business."
           >
@@ -874,9 +987,9 @@ export default function ProjectSettingsPage() {
                 </form>
               ) : null}
             </div>
-          </SettingsGroup>
+          </SettingsGroup> : null}
 
-          <SettingsGroup
+          {project?.projectType !== 'odoo_online' ? <SettingsGroup
             title="Instance branch"
             description="The branch the provisioned instance pulls and serves: Deploy latest, Restart instance and Ship to production all fall back to this when no other branch is named."
             aside={canEdit ? undefined : 'Admin role required to change.'}
@@ -997,9 +1110,9 @@ export default function ProjectSettingsPage() {
                 </div>
               ) : null}
             </div>
-          </SettingsGroup>
+          </SettingsGroup> : null}
 
-          {capabilities ? (
+          {project?.projectType !== 'odoo_online' && capabilities ? (
             <SettingsGroup
               title="Pushing"
               description="Whether this server lets the agent push branches to a repository."
@@ -1015,7 +1128,7 @@ export default function ProjectSettingsPage() {
             </SettingsGroup>
           ) : null}
 
-          {gitAccess ? (
+          {gitAccess && project?.projectType !== 'odoo_online' ? (
             <SettingsGroup
               title="Git access"
               description="How the agent reaches this repository. A token works over HTTPS; an SSH key works over SSH. The two are not interchangeable, so a project whose remote is HTTPS and whose only credential is an SSH key cannot push."

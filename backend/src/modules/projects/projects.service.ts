@@ -1173,7 +1173,8 @@ export class ProjectsService {
      */
     await this.warmCheckout(project.id, user.userId, project.name);
 
-    return github ? { ...this.present(project), github } : this.present(project);
+    const p1 = { ...project, preferredModelEntryKind: project.preferredModelEntryKind as 'row' | 'combo' | null };
+    return github ? { ...this.present(p1), github } : this.present(p1);
   }
 
   /**
@@ -1836,7 +1837,7 @@ export class ProjectsService {
       .limit(10);
 
     return {
-      ...this.present(project),
+      ...this.present({ ...project, preferredModelEntryKind: (project as { preferredModelEntryKind?: string | null }).preferredModelEntryKind as 'row' | 'combo' | null }),
       // ADR-057: a project the platform created a repository for (ADR-041)
       // never gets `repository_url` set on its own row — the connection is
       // what carries the credential. Resolved here, from the connections just
@@ -1926,6 +1927,11 @@ export class ProjectsService {
       // member's, because turning it off allows off-host egress.
       await this.authz.requireProjectAccess(user, projectId, { requireAdmin: true });
       patch.localProviderOnly = dto.localProviderOnly;
+    }
+    if (dto.preferredModelEntryId !== undefined) {
+      patch.preferredModelEntryId = dto.preferredModelEntryId ?? null;
+      patch.preferredModelEntryKind = dto.preferredModelEntryKind ?? null;
+      patch.preferredModelOverride = dto.preferredModelOverride ?? null;
     }
 
     const [updated] = await this.database.db
@@ -3504,6 +3510,9 @@ export class ProjectsService {
     createdAt: Date;
     updatedAt: Date;
     localProviderOnly?: boolean;
+    preferredModelEntryId?: string | null;
+    preferredModelEntryKind?: string | null;
+    preferredModelOverride?: string | null;
     provisioningStatus?: string;
     provisioningPort?: number | null;
     provisioningUrl?: string | null;
@@ -3539,6 +3548,7 @@ export class ProjectsService {
     dbSetupReport?: Record<string, unknown>[] | null;
     dbSetupError?: string | null;
     dbSetupAt?: Date | null;
+
   }) {
     return {
       id: project.id,
@@ -3555,6 +3565,9 @@ export class ProjectsService {
       createdAt: project.createdAt,
       updatedAt: project.updatedAt,
       localProviderOnly: project.localProviderOnly ?? false,
+      preferredModelEntryId: project.preferredModelEntryId ?? null,
+      preferredModelEntryKind: (project.preferredModelEntryKind as 'row' | 'combo' | null) ?? null,
+      preferredModelOverride: project.preferredModelOverride ?? null,
       /**
        * The provisioned instance's own connection details (ADR-039, ADR-040).
        * `hasMasterPassword` is a boolean, never the reference itself: the

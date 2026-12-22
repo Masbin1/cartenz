@@ -211,6 +211,9 @@ export interface ProjectDetail {
   agentPermissions: Record<string, boolean>;
   /** Only on-host models for this project's tasks (ADR-055). */
   localProviderOnly: boolean;
+  preferredModelEntryId: string | null;
+  preferredModelEntryKind: 'row' | 'combo' | null;
+  preferredModelOverride: string | null;
   connections: ProjectConnection[];
   specification: ProjectSpecification | null;
   specificationVersion: number | null;

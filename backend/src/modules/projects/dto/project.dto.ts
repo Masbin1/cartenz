@@ -463,6 +463,24 @@ export class UpdateProjectDto {
   @IsOptional()
   @IsBoolean()
   localProviderOnly?: boolean;
+
+  /**
+   * Default model entry for tasks under this project (Tier 2, item 5).
+   * Null clears the preference; omitted leaves it unchanged.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  preferredModelEntryId?: string | null;
+
+  @IsOptional()
+  @IsIn(['row', 'combo'])
+  preferredModelEntryKind?: 'row' | 'combo' | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  preferredModelOverride?: string | null;
 }
 
 /**

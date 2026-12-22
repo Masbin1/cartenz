@@ -379,6 +379,14 @@ export const projects = pgTable(
      */
     localProviderOnly: boolean('local_provider_only').notNull().default(false),
     /**
+     * Default model entry for tasks created under this project (Tier 2).
+     * When set, tasks inherit this preference unless they carry their own
+     * modelEntryId. Null means use the global chain.
+     */
+    preferredModelEntryId: text('preferred_model_entry_id'),
+    preferredModelEntryKind: text('preferred_model_entry_kind'),
+    preferredModelOverride: text('preferred_model_override'),
+    /**
      * Restart status for a project's instance (ADR-057): 'none' (never
      * restarted through the platform), 'pending' (queued, the worker is
      * running the upgrade), 'restarted' (the unit came back up on the new

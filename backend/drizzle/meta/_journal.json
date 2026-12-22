@@ -295,6 +295,13 @@
       "when": 1797699578519,
       "tag": "0041_model_settings_allowed_models",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797911152119,
+      "tag": "0042_project_preferred_model",
+      "breakpoints": true
     }
   ]
 }
