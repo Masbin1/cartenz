@@ -51,7 +51,7 @@ fail() { echo "ERROR: $*" >&2; exit 1; }
 usage() {
     echo
     echo "Usage:"
-    echo "  teardown-project.sh <project_name>"
+    echo "  teardown-project.sh <project_name> [--skip-backup]"
     echo
     echo "  Set SKIP_BACKUP=1 to skip the pre-teardown backup (not recommended)."
     echo
@@ -60,6 +60,13 @@ usage() {
 
 if [[ "$EUID" -ne 0 ]]; then
     fail "This script must be run as root."
+fi
+
+# "--skip-backup" as a second argument does what SKIP_BACKUP=1 does: sudo
+# resets the environment, so the platform cannot pass the variable.
+if [[ $# -eq 2 && "$2" == "--skip-backup" ]]; then
+    SKIP_BACKUP=1
+    set -- "$1"
 fi
 
 if [[ $# -ne 1 ]]; then

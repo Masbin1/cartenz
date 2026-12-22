@@ -155,7 +155,7 @@ export default function BranchInstancesPage() {
   };
 
   const remove = async (instance: BranchInstance) => {
-    if (!window.confirm(`Permanently remove the instance for branch "${instance.branch}"? This deletes odoo-${instance.instanceName}.service, its database, files, Nginx site and certificate (a backup is attempted first). This cannot be undone.`)) return;
+    if (!window.confirm(`Permanently remove the instance for branch "${instance.branch}"? This deletes odoo-${instance.instanceName}.service, its database, files, Nginx site and certificate. No backup is taken. This cannot be undone.`)) return;
     setBusyId(instance.id);
     setError(null);
     try {

@@ -600,6 +600,14 @@ describe('assertProvisioningInvocation - teardown', () => {
       configured,
     );
 
+  it('permits --skip-backup as the only extra argument', () => {
+    expect(() => call(['-n', teardownScript, 'fitgapklinik', '--skip-backup'])).not.toThrow();
+    expect(() => call(['-n', teardownScript, 'fitgapklinik', '--force'])).toThrow(CommandArgumentError);
+    expect(() =>
+      call(['-n', teardownScript, 'fitgapklinik', '--skip-backup', 'x']),
+    ).toThrow(CommandArgumentError);
+  });
+
   it('permits a well-formed teardown call', () => {
     expect(() => call(['-n', teardownScript, 'fitgapklinik'])).not.toThrow();
   });

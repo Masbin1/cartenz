@@ -938,9 +938,12 @@ export function assertProvisioningInvocation(
   }
 
   if (isTeardown) {
-    if (args.length !== 3) {
+    // "-n <script> <name>" or "-n <script> <name> --skip-backup": sudo strips
+    // SKIP_BACKUP from the environment, so the waiver travels as an argument.
+    const skipBackup = args.length === 4 && args[3] === '--skip-backup';
+    if (args.length !== 3 && !skipBackup) {
       throw new CommandArgumentError(
-        `The teardown script takes exactly "-n <script> <project-name>"; got ` +
+        `The teardown script takes exactly "-n <script> <project-name> [--skip-backup]"; got ` +
           `${args.length} arguments.`,
       );
     }

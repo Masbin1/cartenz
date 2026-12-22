@@ -517,7 +517,14 @@ export class ProjectBranchInstanceService {
       );
     }
 
-    const result = await this.runStep('teardown', ['-n', teardownScript, row.instanceName]);
+    // No pre-teardown backup: a branch instance is a disposable copy, and an
+    // admin removing it has said they do not want one.
+    const result = await this.runStep('teardown', [
+      '-n',
+      teardownScript,
+      row.instanceName,
+      '--skip-backup',
+    ]);
     if (!result.ok) {
       await this.database.db
         .update(projectBranchInstances)
