@@ -76,6 +76,7 @@ import type {
   SelectiveProvisionJobData,
 } from './project-provisioning.queue';
 import { ProjectDeploymentService, technicalNameFromOnPremisePath, projectsDirForVersion } from './project-deployment.service';
+import { deriveInstanceName as deriveBranchInstanceName } from './project-branch-instance.service';
 import { ProjectMergeService } from './project-merge.service';
 import { ProjectCheckoutService } from './project-checkout.service';
 import { ProjectTeardownService } from './project-teardown.service';
@@ -1485,7 +1486,8 @@ export class ProjectsService {
       projectId: result.project.id,
       userId: user.userId,
       projectName: result.project.name,
-      technicalName: scaffolded.technicalName,
+      // The repository keeps the plain project name; only the instance is per branch.
+      technicalName: deriveDirectoryName(result.project.name) ?? scaffolded.technicalName,
       description: dto.description ?? null,
       gitRootPath: scaffolded.gitRootPath,
       defaultBranch: 'main',
@@ -3092,7 +3094,14 @@ export class ProjectsService {
     gitRootPath: string;
     provisioning: ScaffoldProvisioningInfo;
   }> {
-    const directoryName = deriveDirectoryName(input.projectName) ?? '';
+    /**
+     * `<project>-<default branch>` (e.g. al3-main): the instance, its database
+     * and its dbfilter `^<name>(_.*)?$` are per branch, so extra databases
+     * (`al3-main_test`) sit beside it and a branch instance never shows up.
+     */
+    const directoryName = deriveDirectoryName(input.projectName)
+      ? deriveBranchInstanceName(input.projectName, input.defaultBranch)
+      : '';
     if (!isValidDirectoryName(directoryName)) {
       throw new BadRequestException(
         `"${directoryName || input.projectName}" does not give a usable directory name for ` +

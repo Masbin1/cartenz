@@ -558,10 +558,13 @@ db_user = ${POSTGRES_USER}
 ; db_password =
 
 db_name = ${DB_NAME}
-dbfilter = ^${DB_NAME%-i-*}.*\$
+; <instance> plus any <instance>_<suffix> database (copies, tests). Instance
+; names never contain "_", so a sibling branch instance (<instance>-v2) or
+; another project never matches.
+dbfilter = ^${DB_NAME}(_.*)?\$
 
 ; list_db stays True: dbfilter above already pins the manager to this
-; project's own database, so opening it does not expose other instances.
+; instance's own databases, so opening it does not expose other instances.
 ; Kept True deliberately so the operator can reach /web/database/manager
 ; to restore/duplicate/backup this project's database (development hosts
 ; only — see restore-existing-instance.sh for the customer-data exception,

@@ -40,3 +40,13 @@ describe('isValidBranchName', () => {
     }
   });
 });
+
+describe('deriveInstanceName - main instance', () => {
+  it('names a project\'s own instance after its default branch', () => {
+    expect(deriveInstanceName('AL3', 'main')).toBe('al3-main');
+  });
+
+  it('never contains "_", which the dbfilter ^<name>(_.*)?$ reserves for extra databases', () => {
+    expect(deriveInstanceName('My_Project', 'feature_x')).not.toContain('_');
+  });
+});

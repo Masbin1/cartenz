@@ -6,12 +6,12 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { and, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, ne } from 'drizzle-orm';
 import { createConnection } from 'node:net';
 import { APP_CONFIG } from '../../core/config/config.module';
 import type { AppConfig } from '../../core/config/configuration';
 import { DatabaseService } from '../../core/database/database.service';
-import { projectConnections, projects } from '../../core/database/schema';
+import { projectBranchInstances, projectConnections, projects } from '../../core/database/schema';
 import { CommandRunner } from '../../core/process/command-runner.service';
 import { AuditService } from '../../core/audit/audit.service';
 import { AUDIT_EVENTS } from '../../core/audit/audit-events';
@@ -21,6 +21,7 @@ import type { AuthenticatedUser } from '../../core/authz/authenticated-user';
 import { AuthorizationService } from '../../core/authz/authorization.service';
 import { effectiveRepositoryUrl } from './repository-url';
 import { projectsDirForVersion } from './project-deployment.service';
+import { deriveInstanceName as deriveBranchInstanceName } from './project-branch-instance.service';
 import {
   ProjectProvisioningQueue,
   type ConnectedInstanceJobData,
@@ -184,10 +185,39 @@ export class ProjectConnectedInstanceService {
     const resume =
       project.connectedInstanceStatus === 'failed' && project.connectedInstanceHostReady;
 
+    /**
+     * `<project>-<default branch>` (e.g. al3-main), the same shape a branch
+     * instance gets, so its dbfilter `^<name>(_.*)?$` admits `al3-main` and
+     * any `al3-main_<suffix>` copy and nothing of a sibling branch.
+     */
     const instanceName =
       resume && project.connectedInstanceName
         ? project.connectedInstanceName
-        : deriveInstanceName(project.name, projectId);
+        : deriveBranchInstanceName(project.name, project.defaultBranch ?? 'main');
+
+    if (!resume) {
+      const [takenByBranch] = await this.database.db
+        .select({ id: projectBranchInstances.id })
+        .from(projectBranchInstances)
+        .where(
+          and(
+            eq(projectBranchInstances.instanceName, instanceName),
+            ne(projectBranchInstances.status, 'torn_down'),
+          ),
+        )
+        .limit(1);
+      const [takenByProject] = await this.database.db
+        .select({ id: projects.id })
+        .from(projects)
+        .where(eq(projects.connectedInstanceName, instanceName))
+        .limit(1);
+      if (takenByBranch || (takenByProject && takenByProject.id !== projectId)) {
+        throw new ConflictException(
+          `The instance name "${instanceName}" is already in use on this host. Remove that ` +
+            'instance first, or rename the project.',
+        );
+      }
+    }
 
     /**
      * A resume reuses the recorded port: the half-built instance's own systemd

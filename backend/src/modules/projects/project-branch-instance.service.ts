@@ -221,9 +221,16 @@ export class ProjectBranchInstanceService {
         ),
       )
       .limit(1);
-    if (nameTaken) {
+    const [nameTakenByProject] = await this.database.db
+      .select({ id: projects.id })
+      .from(projects)
+      .where(eq(projects.connectedInstanceName, instanceName))
+      .limit(1);
+    if (nameTaken || nameTakenByProject) {
       throw new ConflictException(
-        `The instance name "${instanceName}" is already in use. Choose a different branch name.`,
+        `The instance name "${instanceName}" is already in use` +
+          (nameTakenByProject ? ' by the project\'s main instance (its default branch).' : '.') +
+          ' Choose a different branch.',
       );
     }
 
