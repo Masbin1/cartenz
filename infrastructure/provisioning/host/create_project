@@ -136,7 +136,14 @@ DB_NAME="${PROJECT_NAME}"
 # an operator's own run; sudo resets the environment, so a platform run always
 # gets the default.
 
-RESOURCE_PROFILE="${RESOURCE_PROFILE:-dedicated}"
+# A host may set its own default in default-resource-profile beside this
+# script (one word: pool, dedicated or light), e.g. "light" on a small host.
+DEFAULT_PROFILE_FILE="$(dirname "$(readlink -f "$0")")/default-resource-profile"
+DEFAULT_PROFILE="dedicated"
+if [[ -f "$DEFAULT_PROFILE_FILE" ]]; then
+    DEFAULT_PROFILE="$(tr -d '[:space:]' < "$DEFAULT_PROFILE_FILE")"
+fi
+RESOURCE_PROFILE="${RESOURCE_PROFILE:-${DEFAULT_PROFILE:-dedicated}}"
 PROFILES_FILE="$(dirname "$(readlink -f "$0")")/resource-profiles.sh"
 
 if [[ ! -f "$PROFILES_FILE" ]]; then

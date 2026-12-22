@@ -51,7 +51,10 @@ resource_profile() {
         light)
             PROFILE_WORKERS=0
             PROFILE_MAX_CRON=1
-            PROFILE_LIMIT_SOFT=536870912       # 512 MiB
+            # Below MemoryMax (600M) so Odoo recycles itself before systemd
+            # OOM-kills it. limit_memory_hard stays 1 GiB: it is RLIMIT_AS
+            # (virtual size, thread stacks included), not resident memory.
+            PROFILE_LIMIT_SOFT=440401920       # 420 MiB
             PROFILE_LIMIT_HARD=1073741824      # 1 GiB
             PROFILE_MEMORY_HIGH="450M"
             PROFILE_MEMORY_MAX="600M"
