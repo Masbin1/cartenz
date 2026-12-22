@@ -47,6 +47,8 @@ export default function BranchInstancesPage() {
 
   const [provisioning, setProvisioning] = useState(false);
   const [newBranch, setNewBranch] = useState('');
+  const [availableBranches, setAvailableBranches] = useState<string[]>([]);
+  const [loadingBranches, setLoadingBranches] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const isAdmin = user?.isAdmin ?? false;
@@ -61,6 +63,18 @@ export default function BranchInstancesPage() {
       setProject(proj);
       setInstances(list);
       setCapabilities(caps);
+      // Load branch list (best-effort — not all project types have remote branches)
+      if (['on_premise', 'odoo_sh', 'repository', 'ai_project'].includes(proj.projectType)) {
+        setLoadingBranches(true);
+        api.projects.remoteBranches(projectId)
+          .then((r) => {
+            const branches = r.branches ?? [];
+            setAvailableBranches(branches);
+            if (branches.length > 0 && !newBranch) setNewBranch(branches[0]);
+          })
+          .catch(() => undefined)
+          .finally(() => setLoadingBranches(false));
+      }
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'Could not load instances.');
     }
@@ -157,14 +171,29 @@ export default function BranchInstancesPage() {
           <form onSubmit={(e) => void provision(e)} className="rounded-2xl border border-surface-border bg-surface-raised p-5 space-y-3">
             <p className="text-callout font-semibold text-content">New instance</p>
             <div className="flex gap-3">
-              <input
-                type="text"
-                value={newBranch}
-                onChange={(e) => setNewBranch(e.target.value)}
-                placeholder="Branch name, e.g. staging or feature/my-feature"
-                className="field-input flex-1"
-                disabled={provisioning}
-              />
+              {availableBranches.length > 0 ? (
+                <select
+                  value={newBranch}
+                  onChange={(e) => setNewBranch(e.target.value)}
+                  className="field-input flex-1"
+                  disabled={provisioning}
+                >
+                  {availableBranches
+                    .filter((b) => !instances?.some((i) => i.branch === b && i.status !== 'torn_down'))
+                    .map((b) => (
+                      <option key={b} value={b}>{b}</option>
+                    ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  value={newBranch}
+                  onChange={(e) => setNewBranch(e.target.value)}
+                  placeholder={loadingBranches ? 'Loading branches…' : 'Branch name, e.g. staging'}
+                  className="field-input flex-1"
+                  disabled={provisioning || loadingBranches}
+                />
+              )}
               <button type="submit" disabled={provisioning || !newBranch.trim()} className="btn-primary shrink-0">
                 {provisioning ? <Spinner className="h-3.5 w-3.5" /> : <Plus className="h-4 w-4" strokeWidth={1.75} />}
                 {provisioning ? 'Provisioning…' : 'Create'}
@@ -190,7 +219,7 @@ export default function BranchInstancesPage() {
           <EmptyState
             title="No instances yet"
             description={isAdmin && capabilities?.provisionAvailable
-              ? 'Enter a branch name above to provision the first instance.'
+              ? (availableBranches.length > 0 ? 'Select a branch above to provision the first instance.' : 'Enter a branch name above to provision the first instance.')
               : 'No branch instances have been provisioned for this project.'}
           />
         ) : (
