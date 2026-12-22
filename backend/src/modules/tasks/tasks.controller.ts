@@ -60,8 +60,9 @@ export class TasksController {
   listSessions(
     @CurrentUser() user: AuthenticatedUser,
     @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Query('environmentId', new ParseUUIDPipe({ optional: true })) environmentId?: string,
   ) {
-    return this.tasks.listSessions(user, projectId);
+    return this.tasks.listSessions(user, projectId, environmentId);
   }
 
   @Get('tasks/:taskId')

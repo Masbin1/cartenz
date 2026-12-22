@@ -323,6 +323,13 @@
       "when": 1797937562054,
       "tag": "0045_project_database_restores",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1797937622054,
+      "tag": "0046_branch_scoped_sessions",
+      "breakpoints": true
     }
   ]
 }

@@ -79,8 +79,23 @@ describe('TasksService.create — main branch restriction', () => {
     return { service, auditRecords };
   };
 
+  // Labelled a change: an unlabelled request on main is turned into an
+  // ask-only question instead (see the test below).
   const submit = (service: TasksService) =>
-    service.create({ userId: 'u' } as never, 'project-1', { prompt: 'add a field' } as never);
+    service.create({ userId: 'u' } as never, 'project-1', {
+      prompt: 'add a field',
+      kind: 'change',
+    } as never);
+
+  it('turns an unlabelled request on main into an ask-only question rather than refusing it', async () => {
+    const { service, auditRecords } = makeService('main', 'odoo_sh');
+    // It goes past the main-branch refusal (and fails later on the stubbed
+    // database), so no refusal is audited.
+    await expect(
+      service.create({ userId: 'u' } as never, 'project-1', { prompt: 'what is on main?' } as never),
+    ).rejects.not.toThrow(/cannot target the main branch/);
+    expect(auditRecords.filter((entry) => entry.event === 'environment.target_refused')).toHaveLength(0);
+  });
 
   it('refuses a task targeting the main branch on an odoo_sh project', async () => {
     await expect(submit(makeService('main', 'odoo_sh').service)).rejects.toThrow(BadRequestException);

@@ -219,10 +219,10 @@ export class ProjectsService {
    * one operation in the platform that writes to `main`, so it changes what the
    * reviewed state of the project *is*, not merely what one instance serves.
    */
-  async mergeToMain(user: AuthenticatedUser, projectId: string) {
+  async mergeToMain(user: AuthenticatedUser, projectId: string, sourceEnvironmentId?: string) {
     await this.authz.requireProjectAccess(user, projectId, { requireAdmin: true });
 
-    return this.merge.merge(projectId, user.userId);
+    return this.merge.merge(projectId, user.userId, sourceEnvironmentId);
   }
 
   /** Whether this deployment can merge to main at all (GIT_PUSH_ENABLED). */

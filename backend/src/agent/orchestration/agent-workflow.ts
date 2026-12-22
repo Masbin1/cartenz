@@ -37,6 +37,7 @@ import { OdooValidationRunner } from '../validation/odoo-validation-runner';
 import { changedModules } from '../validation/changed-modules';
 import { AuditService } from '../../core/audit/audit.service';
 import { AUDIT_EVENTS } from '../../core/audit/audit-events';
+import { isProductionBranch } from '../production-branch';
 
 /**
  * How many matched files are read so they can be ranked, and how many are sent.
@@ -2472,6 +2473,11 @@ export class AgentWorkflow {
           grantedApprovals: snapshot.grantedApprovals,
           executionMode: snapshot.executionMode,
           taskKind: snapshot.kind,
+          readOnly: isProductionBranch(
+            snapshot.projectType,
+            snapshot.targetEnvironment?.kind ?? null,
+            snapshot.targetBranch,
+          ),
         },
         taskStatus: snapshot.status,
       });

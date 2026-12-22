@@ -69,7 +69,18 @@ export class ProjectMergeService {
     return this.config.git.pushEnabled;
   }
 
-  async merge(projectId: string, userId: string): Promise<MergeToMainResult> {
+  /**
+   * `sourceEnvironmentId` names the branch to deploy (the workspace's
+   * "Deploy to production" on any non-production branch). Omitted, the
+   * project's staging environment is used, as before. Either way the source is
+   * an environment row of this project, never a free-form branch name, and the
+   * target is always `main`.
+   */
+  async merge(
+    projectId: string,
+    userId: string,
+    sourceEnvironmentId?: string,
+  ): Promise<MergeToMainResult> {
     const startedAt = Date.now();
 
     if (!this.available) {
@@ -117,13 +128,18 @@ export class ProjectMergeService {
     // so it can never be pointed at an arbitrary branch pair. `main` as the
     // target is likewise fixed here rather than configurable.
     const [environments] = await this.database.db
-      .select({ branch: projectEnvironments.branch })
+      .select({ branch: projectEnvironments.branch, kind: projectEnvironments.kind })
       .from(projectEnvironments)
       .where(
-        and(
-          eq(projectEnvironments.projectId, projectId),
-          eq(projectEnvironments.kind, 'staging'),
-        ),
+        sourceEnvironmentId
+          ? and(
+              eq(projectEnvironments.projectId, projectId),
+              eq(projectEnvironments.id, sourceEnvironmentId),
+            )
+          : and(
+              eq(projectEnvironments.projectId, projectId),
+              eq(projectEnvironments.kind, 'staging'),
+            ),
       )
       .limit(1);
 
@@ -131,8 +147,19 @@ export class ProjectMergeService {
       return this.refuse(
         projectId,
         userId,
-        'This project declares no staging environment, so there is no branch to promote onto ' +
-          'main. Declare one first.',
+        sourceEnvironmentId
+          ? 'That branch does not belong to this project.'
+          : 'This project declares no staging environment, so there is no branch to promote onto ' +
+              'main. Declare one first.',
+        startedAt,
+      );
+    }
+
+    if (environments.kind === 'production') {
+      return this.refuse(
+        projectId,
+        userId,
+        'That is the production branch itself; deploy from another branch.',
         startedAt,
       );
     }
@@ -144,7 +171,7 @@ export class ProjectMergeService {
       return this.refuse(
         projectId,
         userId,
-        'This project\'s staging environment points at main itself, so there is nothing to merge.',
+        'That branch is main itself, so there is nothing to merge.',
         startedAt,
       );
     }

@@ -12,6 +12,7 @@ import { DatabaseService } from '../../core/database/database.service';
 import {
   projectBranchInstances,
   projectConnections,
+  projectEnvironments,
   projects,
 } from '../../core/database/schema';
 import { APP_CONFIG } from '../../core/config/config.module';
@@ -292,6 +293,15 @@ export class ProjectBranchInstanceService {
           .where(eq(projectBranchInstances.id, existing.id))
           .returning()
       : await this.database.db.insert(projectBranchInstances).values(values).returning();
+
+    // The workspace is organised by environment (branch): an instance for a
+    // branch the project has not declared yet gets a development environment,
+    // so the branch appears in the switcher with its own conversations. A
+    // branch (or name) already declared is left as it is.
+    await this.database.db
+      .insert(projectEnvironments)
+      .values({ projectId, name: normalised, branch: normalised, kind: 'development', isDefaultTarget: false })
+      .onConflictDoNothing();
 
     await this.queue.enqueueBranchInstance({
       projectBranchInstanceId: row.id,

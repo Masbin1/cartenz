@@ -40,6 +40,12 @@ import { PreviewPanel } from '@/components/projects/preview-panel';
 import { TaskInspector } from '@/components/agent/task-inspector';
 import { BrowserPanel } from '@/components/agent/browser-panel';
 import { DiffViewer } from '@/components/diff/diff-viewer';
+import {
+  BranchPanel,
+  BranchTabs,
+  defaultEnvironment,
+  isProductionEnvironment,
+} from '@/components/projects/branch-workspace';
 import { isActiveStatus, relativeTime } from '@/lib/format';
 import type { AvailableModels, ModelPickEntry } from '@/lib/types';
 import { PROVIDER_MODELS } from '@/lib/provider-models';
@@ -96,6 +102,8 @@ export default function AgentWorkspacePage() {
   /** The requests of the open conversation, oldest first — the thread. */
   const [thread, setThread] = useState<TaskSummary[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(searchParams.get('session'));
+  /** The branch (environment) the workspace is on, from `?branch=` (an environment id). */
+  const branchParamRef = useRef<string | null>(searchParams.get('branch'));
   /**
    * `?requirement=REQ-00N`: a configuration gap to draft a task from (ADR-073
    * Phase 3). Read once at mount into a ref: the parameter is cleared from the
@@ -137,16 +145,22 @@ export default function AgentWorkspacePage() {
 
   const canDecide = user?.isAdmin ?? false;
 
-  const productionEnvironments = environments.filter((entry) => entry.kind === 'production');
   const openSession = sessions.find((entry) => entry.id === sessionId) ?? null;
+  const currentEnvironment = environments.find((entry) => entry.id === environmentId) ?? null;
+  const onProduction =
+    project !== null && currentEnvironment !== null && isProductionEnvironment(project, currentEnvironment);
+  // Odoo Online: the agent's tools reach the Development database only.
+  const composerLocked = onProduction && project?.projectType === 'odoo_online';
 
   /**
    * Puts a conversation and the request inside it into the address bar, so a
    * reload or a shared link reopens what was being looked at.
    */
   const syncUrl = useCallback(
-    (nextSessionId: string | null, nextTaskId: string | null) => {
+    (nextSessionId: string | null, nextTaskId: string | null, nextEnvironmentId?: string) => {
       const query = new URLSearchParams();
+      const branch = nextEnvironmentId ?? branchParamRef.current;
+      if (branch) query.set('branch', branch);
       if (nextSessionId) query.set('session', nextSessionId);
       if (nextTaskId) query.set('task', nextTaskId);
       const suffix = query.toString();
@@ -173,7 +187,7 @@ export default function AgentWorkspacePage() {
 
   const loadProject = useCallback(async () => {
     try {
-      const [detail, sessionList, environmentList, documentList, primary, avail] = await Promise.all([
+      const [detail, allSessions, environmentList, documentList, primary, avail] = await Promise.all([
         api.projects.get(projectId),
         api.tasks.sessions(projectId),
         api.projects.environments(projectId),
@@ -182,35 +196,84 @@ export default function AgentWorkspacePage() {
         getCachedAvailable(),
       ]);
       setProject(detail);
-      setSessions(sessionList);
       setPrimaryLabel(primary?.label ?? null);
       setAvailable(avail);
       setDocuments(documentList);
-
-      // Open the most recent conversation by default, so arriving at the
-      // workspace shows where the work was left rather than an empty pane.
-      // Arriving from a configuration gap (ADR-073 Phase 3) is the exception:
-      // that is new work, so it starts a new conversation instead of being
-      // appended to whatever was discussed last.
-      setSessionId(
-        (current) => current ?? (requirementRef.current ? null : (sessionList[0]?.id ?? null)),
-      );
-
-      // Production environments are listed but never selectable: the server
-      // refuses them, and offering one would only produce a refusal.
-      const targetable = environmentList.filter((entry) => entry.kind !== 'production');
       setEnvironments(environmentList);
-      setEnvironmentId(
+
+      // The branch: from the URL, else the branch of the conversation in the
+      // URL, else the default working branch (never production if avoidable).
+      const requestedSession = searchParams.get('session');
+      const fromSession = requestedSession
+        ? allSessions.find((entry) => entry.id === requestedSession)?.environmentId
+        : null;
+      const branch =
+        environmentList.find((entry) => entry.id === branchParamRef.current) ??
+        environmentList.find((entry) => entry.id === fromSession) ??
+        defaultEnvironment(detail, environmentList);
+      const branchId = branch?.id ?? '';
+      branchParamRef.current = branchId || null;
+      setEnvironmentId((current) => current || branchId);
+
+      const branchSessions = allSessions.filter((entry) => entry.environmentId === branchId);
+      setSessions(branchSessions);
+
+      // Open the most recent conversation of the branch by default, so
+      // arriving shows where the work was left. Arriving from a configuration
+      // gap (ADR-073 Phase 3) is new work, so it starts a new conversation.
+      setSessionId(
         (current) =>
-          current ||
-          targetable.find((entry) => entry.isDefaultTarget)?.id ||
-          targetable[0]?.id ||
-          '',
+          current ?? (requirementRef.current ? null : (branchSessions[0]?.id ?? null)),
       );
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'The project could not be loaded.');
     }
+    // Read once at mount: later URL changes are made by this page itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, getCachedAvailable]);
+
+  /** The conversations of the open branch. */
+  const loadSessions = useCallback(async () => {
+    if (!environmentId) return;
+    try {
+      setSessions(await api.tasks.sessions(projectId, environmentId));
+    } catch {
+      /* keep the list that is shown */
+    }
+  }, [projectId, environmentId]);
+
+  /** Switching branch: its own conversations, its newest one open. */
+  const switchBranch = useCallback(
+    async (nextEnvironmentId: string) => {
+      if (nextEnvironmentId === environmentId) return;
+      branchParamRef.current = nextEnvironmentId;
+      setEnvironmentId(nextEnvironmentId);
+      setSelectedTaskId(null);
+      setTask(null);
+      setError(null);
+      try {
+        const list = await api.tasks.sessions(projectId, nextEnvironmentId);
+        setSessions(list);
+        const next = list[0]?.id ?? null;
+        setSessionId(next);
+        syncUrl(next, null, nextEnvironmentId);
+      } catch (caught) {
+        setSessions([]);
+        setSessionId(null);
+        syncUrl(null, null, nextEnvironmentId);
+        setError(caught instanceof ApiError ? caught.message : 'The branch could not be loaded.');
+      }
+    },
+    [environmentId, projectId, syncUrl],
+  );
+
+  const reloadEnvironments = useCallback(async () => {
+    try {
+      setEnvironments(await api.projects.environments(projectId));
+    } catch {
+      /* keep the tabs that are shown */
+    }
+  }, [projectId]);
 
   /**
    * Loads the open conversation's requests. A null session is a conversation
@@ -336,8 +399,8 @@ export default function AgentWorkspacePage() {
     if (!selectedTaskId || latestSequence === 0) return;
     void loadTask(selectedTaskId);
     void loadThread(sessionId);
-    void api.tasks.sessions(projectId).then(setSessions).catch(() => undefined);
-  }, [latestSequence, selectedTaskId, sessionId, projectId, loadTask, loadThread]);
+    void loadSessions();
+  }, [latestSequence, selectedTaskId, sessionId, loadTask, loadThread, loadSessions]);
 
   const submitPrompt = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -370,7 +433,7 @@ export default function AgentWorkspacePage() {
       setSelectedTaskId(created.id);
       syncUrl(created.sessionId, created.id);
       await loadThread(created.sessionId);
-      setSessions(await api.tasks.sessions(projectId));
+      await loadSessions();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'The task could not be created.');
     } finally {
@@ -560,18 +623,34 @@ export default function AgentWorkspacePage() {
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-content-subtle">
             <span>{project.odooVersion ? `Odoo ${project.odooVersion}` : 'Odoo version not set'}</span>
             <span aria-hidden="true">·</span>
-            <span>
-              Base branch{' '}
-              <span className="font-mono text-caption text-content-muted">{project.defaultBranch}</span>
-            </span>
-            <span className="hidden sm:inline" aria-hidden="true">
-              ·
-            </span>
             <span className="hidden sm:inline">
-              {project.repositoryUrl ? 'Repository connected' : 'No repository'}
+              {project.projectType === 'odoo_online'
+                ? 'Odoo Online'
+                : project.repositoryUrl
+                  ? 'Repository connected'
+                  : 'No repository'}
             </span>
           </p>
         </header>
+
+        {environments.length > 0 ? (
+          <BranchTabs
+            project={project}
+            environments={environments}
+            selectedId={environmentId || null}
+            onSelect={(id) => void switchBranch(id)}
+            isAdmin={user.isAdmin ?? false}
+            onEnvironmentsChanged={() => void reloadEnvironments()}
+          />
+        ) : null}
+        {currentEnvironment ? (
+          <BranchPanel
+            project={project}
+            environment={currentEnvironment}
+            isAdmin={user.isAdmin ?? false}
+            mergeEnabled={capabilities?.git.pushEnabled ?? false}
+          />
+        ) : null}
 
         <div
           className={`grid gap-12 lg:gap-8 ${
@@ -801,7 +880,11 @@ export default function AgentWorkspacePage() {
                   compact
                   icon={Sparkles}
                   title="Start a conversation"
-                  description="Describe a change to the project, or switch to Chat to ask a question about it."
+                  description={
+                    onProduction
+                      ? 'Ask a question about the production branch. Nothing is changed from here.'
+                      : `Describe a change or ask a question. Work here stays on ${currentEnvironment?.branch ?? 'this branch'}.`
+                  }
                 />
               )}
 
@@ -858,7 +941,14 @@ export default function AgentWorkspacePage() {
                       }
                     }}
                     onPaste={(event) => void handlePaste(event)}
-                    placeholder="What can I help you with? Prompt your project to build a feature or fix something."
+                    disabled={composerLocked}
+                    placeholder={
+                      composerLocked
+                        ? 'The agent works on the Development database. Open the Development tab to make a request.'
+                        : onProduction
+                          ? 'Ask about the production branch. Changes are made on another branch and deployed.'
+                          : 'What can I help you with? Prompt your project to build a feature or fix something.'
+                    }
                     className="block min-h-[4.5rem] w-full resize-none rounded-t-card bg-transparent px-4 pb-2 pt-4 text-body text-content placeholder:text-content-subtle focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 sm:px-5"
                   />
 
@@ -991,27 +1081,15 @@ export default function AgentWorkspacePage() {
                         Hidden there for the same reason the Chat/Change
                         toggle is (ADR-088): a control with one meaningless
                         option is not a choice, it is noise. */}
-                    {environments.length > 0 && project.projectType !== 'odoo_online' ? (
-                      <div className="flex min-w-0 items-center gap-2">
-                        <label htmlFor="environment" className="sr-only text-meta text-content-subtle sm:not-sr-only">
-                          Target
-                        </label>
-                        <select
-                          id="environment"
-                          value={environmentId}
-                          onChange={(event) => setEnvironmentId(event.target.value)}
-                          disabled={submitting}
-                          className="h-8 max-w-[11rem] truncate rounded-lg border border-surface-border bg-surface-raised px-2 text-meta text-content transition-colors hover:border-surface-strong focus:outline-none disabled:opacity-60 sm:max-w-[14rem]"
-                        >
-                          {environments
-                            .filter((environment) => environment.kind !== 'production')
-                            .map((environment) => (
-                              <option key={environment.id} value={environment.id}>
-                                {environment.name} ({environment.branch})
-                              </option>
-                            ))}
-                        </select>
-                      </div>
+                    {/* The branch is chosen by the tabs above, not per request. */}
+                    {currentEnvironment && project.projectType !== 'odoo_online' ? (
+                      <span
+                        className="inline-flex max-w-[14rem] items-center gap-1 truncate rounded-lg bg-surface-overlay px-2 py-1 font-mono text-caption text-content-muted"
+                        title="The branch this conversation works on"
+                      >
+                        {currentEnvironment.branch}
+                        {onProduction ? ' · ask-only' : ''}
+                      </span>
                     ) : null}
 
                     {/* Model selector — only shown when admin has enabled picks */}
@@ -1089,7 +1167,7 @@ export default function AgentWorkspacePage() {
                       {null /* primary label shown above */}
                       <button
                         type="submit"
-                        disabled={submitting}
+                        disabled={submitting || composerLocked}
                         className="btn-primary btn-sm"
                         title="Send (⌘ or Ctrl + Enter)"
                       >
@@ -1111,8 +1189,8 @@ export default function AgentWorkspacePage() {
                   {capabilities && !capabilities.git.pushEnabled
                     ? ' This server cannot push: the branch stays in the workspace for review.'
                     : null}
-                  {environments.length > 0 && productionEnvironments.length > 0
-                    ? ` ${productionEnvironments.map((environment) => environment.branch).join(', ')} is production and cannot be targeted.`
+                  {onProduction
+                    ? ' This is the production branch: the agent answers questions and changes nothing.'
                     : null}
                 </p>
               </div>

@@ -34,6 +34,7 @@ import { isTerminalStatus, type AgentTaskStatus } from '../../agent/task-state';
 import { REPOSITORY_BACKED_PROJECT_TYPES, GIT_CONNECTION_TYPES, type AgentTaskKind, type ProjectType } from '../../core/enums';
 import type { AuthenticatedUser } from '../../core/authz/authenticated-user';
 import type { CreateTaskDto } from './dto/task.dto';
+import { isProductionBranch } from '../../agent/production-branch';
 
 /** `count(*)`, typed for the grouped session query below. */
 const sqlCount = () => sql<number>`count(*)`;
@@ -214,11 +215,62 @@ export class TasksService {
      * written, so a task targeting production leaves no trace beyond the refusal
      * itself. On Odoo.sh the production branch is the live business.
      */
-    const environment = await this.environments.resolveTarget(
-      projectId,
-      dto.environmentId,
-      user.userId,
-    );
+    /**
+     * The workspace is split per branch: a conversation belongs to one
+     * environment, and every request in it works on that environment. A
+     * continued conversation therefore decides the environment itself; a
+     * request naming a different one is refused rather than silently moved.
+     */
+    const sessionEnvironmentId = dto.sessionId
+      ? await this.sessionEnvironment(dto.sessionId, projectId)
+      : null;
+    if (
+      sessionEnvironmentId &&
+      dto.environmentId &&
+      dto.environmentId !== sessionEnvironmentId
+    ) {
+      throw new BadRequestException(
+        'That conversation belongs to another branch. Start a new conversation on this branch.',
+      );
+    }
+    const requestedEnvironmentId = sessionEnvironmentId ?? dto.environmentId;
+
+    /**
+     * The production branch keeps an ask-only conversation: the request is a
+     * question whatever the classifier said, and the tool policy refuses every
+     * write (`readOnly`, see permission-validator.ts). Every other environment
+     * goes through `resolveTarget`, which still refuses production for a
+     * change request.
+     */
+    const requested = requestedEnvironmentId
+      ? await this.environments.resolveForConversation(projectId, requestedEnvironmentId)
+      : null;
+    if (requested?.kind === 'production' && project.projectType === 'odoo_online') {
+      // The Odoo tools reach the database the project's connection names (the
+      // development copy), so a "production" conversation there would answer
+      // about the wrong database. Odoo Online works on Development only.
+      throw new BadRequestException(
+        'Odoo Online work happens on the Development database. Open the Development branch.',
+      );
+    }
+    const environment =
+      requested?.kind === 'production'
+        ? requested
+        : await this.environments.resolveTarget(projectId, requestedEnvironmentId, user.userId);
+    // Ask-only on the production branch (including `main` on Odoo.sh and
+    // on-premise): an unlabelled request is a question whatever the classifier
+    // guessed. One explicitly labelled a change keeps its refusal below.
+    if (
+      dto.kind === undefined &&
+      isProductionBranch(project.projectType, environment.kind, environment.branch)
+    ) {
+      kind = 'chat';
+    }
+    if (kind !== 'chat' && environment.kind === 'production') {
+      throw new BadRequestException(
+        'The production branch is ask-only. Make the change on another branch and deploy it.',
+      );
+    }
 
     /**
      * Neither Odoo.sh nor on-premise is worked on the `main` branch (ADR-028: "the
@@ -269,7 +321,7 @@ export class TasksService {
 
     const sessionId = dto.sessionId
       ? await this.assertSessionBelongsToProject(dto.sessionId, projectId)
-      : await this.openSession(projectId, user.userId, dto.prompt);
+      : await this.openSession(projectId, user.userId, dto.prompt, environment.id);
 
     // Effective model: task-level wins, then project preferred, then auto (null)
     const effectiveModelEntryId = dto.modelEntryId ?? project.preferredModelEntryId ?? null;
@@ -600,19 +652,29 @@ export class TasksService {
    * with fifty sessions would otherwise be fifty round trips to render a
    * sidebar.
    */
-  async listSessions(user: AuthenticatedUser, projectId: string) {
+  async listSessions(user: AuthenticatedUser, projectId: string, environmentId?: string) {
     await this.authz.requireProjectAccess(user, projectId);
 
+    // Narrowed to one branch when asked: the workspace lists the
+    // conversations of the branch that is open.
     const sessions = await this.database.db
       .select({
         id: agentSessions.id,
         title: agentSessions.title,
         status: agentSessions.status,
+        environmentId: agentSessions.environmentId,
         startedAt: agentSessions.startedAt,
         endedAt: agentSessions.endedAt,
       })
       .from(agentSessions)
-      .where(eq(agentSessions.projectId, projectId))
+      .where(
+        environmentId
+          ? and(
+              eq(agentSessions.projectId, projectId),
+              eq(agentSessions.environmentId, environmentId),
+            )
+          : eq(agentSessions.projectId, projectId),
+      )
       .orderBy(desc(agentSessions.startedAt))
       .limit(50);
 
@@ -677,12 +739,14 @@ export class TasksService {
     projectId: string,
     userId: string,
     firstPrompt: string,
+    environmentId: string,
   ): Promise<string> {
     const [session] = await this.database.db
       .insert(agentSessions)
       .values({
         projectId,
         userId,
+        environmentId,
         status: 'active',
         // The first prompt names the session, so task history is readable
         // without opening each task.
@@ -691,6 +755,19 @@ export class TasksService {
       .returning({ id: agentSessions.id });
 
     return session.id;
+  }
+
+  /** The environment a conversation belongs to, after checking its project. */
+  private async sessionEnvironment(sessionId: string, projectId: string): Promise<string | null> {
+    const [session] = await this.database.db
+      .select({ id: agentSessions.id, environmentId: agentSessions.environmentId })
+      .from(agentSessions)
+      .where(and(eq(agentSessions.id, sessionId), eq(agentSessions.projectId, projectId)))
+      .limit(1);
+    if (!session) {
+      throw new BadRequestException('That session does not belong to this project.');
+    }
+    return session.environmentId ?? null;
   }
 
   private async assertSessionBelongsToProject(

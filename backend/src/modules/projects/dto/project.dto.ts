@@ -69,6 +69,29 @@ export class EnvironmentDto {
   @IsOptional()
   @IsBoolean()
   isDefaultTarget?: boolean;
+
+  /** Where the environment is served (https), e.g. an Odoo Online database link. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  @Transform(trim)
+  url?: string;
+}
+
+export class UpdateEnvironmentDto {
+  /** https URL, or null/empty to clear. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  @Transform(trim)
+  url?: string | null;
+}
+
+/** "Deploy to production": which branch to merge onto main. */
+export class MergeToMainDto {
+  @IsOptional()
+  @IsUUID()
+  sourceEnvironmentId?: string;
 }
 
 /**

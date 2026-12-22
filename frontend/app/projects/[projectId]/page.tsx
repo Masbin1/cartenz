@@ -251,7 +251,7 @@ export default function ProjectDetailPage() {
             <>
               {['on_premise', 'odoo_sh', 'repository', 'ai_project'].includes(project.projectType) ? (
                 <Link href={`/projects/${project.id}/instances`} className="btn-secondary">
-                  Instances
+                  Manage instances
                 </Link>
               ) : null}
               <Link href={`/projects/${project.id}/settings`} className="btn-secondary">
@@ -265,7 +265,7 @@ export default function ProjectDetailPage() {
                 </a>
               ) : null}
               <Link href={workspaceHref} className="btn-primary">
-                Open workspace
+                Open branches
               </Link>
             </>
           }

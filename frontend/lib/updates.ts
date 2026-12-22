@@ -37,6 +37,52 @@ export interface UpdateEntry {
 
 export const UPDATES: readonly UpdateEntry[] = [
   {
+    id: '2026-12-23-branch-workspace',
+    date: '2026-12-23',
+    title: 'One workspace per branch',
+    summary:
+      'A project workspace now has a tab for each branch. Conversations, the branch instance and deploying all live on the branch they belong to.',
+    items: [
+      {
+        kind: 'new',
+        title: 'Branch tabs',
+        detail:
+          'Open branches on a project shows one tab per branch (for example main, Staging, Staging-V2). Each tab has its own conversations, ' +
+          'and every request in a tab works on that branch, so there is no target to pick per prompt.',
+        audience: 'everyone',
+      },
+      {
+        kind: 'new',
+        title: 'Deploy to production from any branch',
+        detail:
+          'Every branch that is not production has Deploy to production: it merges the branch into main and, where Cartenz serves the ' +
+          'production instance, upgrades and restarts it. Previously only Staging could be shipped.',
+        audience: 'admins',
+      },
+      {
+        kind: 'improved',
+        title: 'Ask-only production branch',
+        detail:
+          'The production branch keeps a conversation for questions. The agent can read it but cannot change files, commit, push or write records there.',
+        audience: 'everyone',
+      },
+      {
+        kind: 'new',
+        title: 'Odoo Online: Production and Development',
+        detail:
+          'An Odoo Online project shows its Development database (where the agent works) and, once an admin adds the link, its Production database.',
+        audience: 'everyone',
+      },
+      {
+        kind: 'improved',
+        title: 'Branch instance on the tab',
+        detail:
+          'A branch’s instance (open, start, stop, restore a database) is shown on its tab. Creating an instance for a new branch also adds the branch as a tab.',
+        audience: 'admins',
+      },
+    ],
+  },
+  {
     id: '2026-12-20-token-usage',
     date: '2026-12-20',
     title: 'Token usage',

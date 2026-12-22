@@ -731,6 +731,8 @@ export interface AgentSession {
   id: string;
   title: string | null;
   status: 'active' | 'ended';
+  /** The branch (environment) this conversation belongs to. */
+  environmentId?: string | null;
   startedAt: string;
   endedAt: string | null;
   /** How many requests this conversation holds. */
@@ -1083,6 +1085,8 @@ export interface ProjectEnvironment {
   branch: string;
   kind: EnvironmentKind;
   isDefaultTarget?: boolean;
+  /** Where the environment is served, when recorded (Odoo Online links). */
+  url?: string | null;
 }
 
 /** Where an organisation's Odoo estate lives (ADR-033). */

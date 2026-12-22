@@ -1120,11 +1120,18 @@ export const agentSessions = pgTable(
       .notNull()
       .default('active'),
     title: text('title'),
+    /**
+     * The environment (branch) this conversation belongs to. The workspace is
+     * split per branch, so a conversation and every request in it work on one
+     * branch. Null only for a conversation whose environment was deleted.
+     */
+    environmentId: uuid('environment_id'),
     startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
     endedAt: timestamp('ended_at', { withTimezone: true }),
   },
   (table) => ({
     byProject: index('agent_sessions_project_idx').on(table.projectId),
+    byEnvironment: index('agent_sessions_environment_idx').on(table.environmentId),
   }),
 );
 
@@ -1656,6 +1663,8 @@ export const projectEnvironments = pgTable(
     kind: text('kind', { enum: asEnum(ENVIRONMENT_KINDS) }).notNull(),
     /** The environment a task targets when none is named. Never production. */
     isDefaultTarget: boolean('is_default_target').notNull().default(false),
+    /** Where this environment is served, when known (an Odoo Online database link). */
+    url: text('url'),
     ...timestamps,
   },
   (table) => ({

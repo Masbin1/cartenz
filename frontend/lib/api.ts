@@ -967,14 +967,17 @@ export const api = {
      * (`-X theirs`), so this always produces a commit rather than stopping for
      * a human there is nobody to ask.
      */
-    mergeToMain: (projectId: string) =>
+    mergeToMain: (projectId: string, sourceEnvironmentId?: string) =>
       request<{
         ok: boolean;
         commit: string | null;
         sourceBranch: string | null;
         message: string;
         durationMs: number;
-      }>(`/projects/${projectId}/merge-to-main`, { method: 'POST' }),
+      }>(`/projects/${projectId}/merge-to-main`, {
+        method: 'POST',
+        body: sourceEnvironmentId ? { sourceEnvironmentId } : {},
+      }),
 
     /**
      * Brings the instance onto `branch`'s tip *and serves it* (ADR-057 §2):
@@ -1223,9 +1226,16 @@ export const api = {
     environments: (projectId: string) =>
       request<ProjectEnvironment[]>(`/projects/${projectId}/environments`),
 
+    /** Sets or clears the URL an environment is served at (admin). */
+    updateEnvironment: (projectId: string, environmentId: string, body: { url: string | null }) =>
+      request<ProjectEnvironment[]>(`/projects/${projectId}/environments/${environmentId}`, {
+        method: 'PATCH',
+        body,
+      }),
+
     addEnvironment: (
       projectId: string,
-      body: { name: string; branch: string; kind: EnvironmentKind },
+      body: { name: string; branch: string; kind: EnvironmentKind; url?: string },
     ) => request<ProjectEnvironment>(`/projects/${projectId}/environments`, {
       method: 'POST',
       body,
@@ -1369,8 +1379,10 @@ export const api = {
         body: reason ? { reason } : {},
       }),
 
-    sessions: (projectId: string) =>
-      request<AgentSession[]>(`/projects/${projectId}/sessions`),
+    sessions: (projectId: string, environmentId?: string) =>
+      request<AgentSession[]>(
+        `/projects/${projectId}/sessions${environmentId ? `?environmentId=${encodeURIComponent(environmentId)}` : ''}`,
+      ),
   },
 
   documents: {

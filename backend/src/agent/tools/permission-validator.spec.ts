@@ -30,6 +30,38 @@ describe('ToolPermissionValidator', () => {
     taskKind,
   });
 
+  describe('read-only (production branch) conversation', () => {
+    const readOnly = (grantedApprovals: string[] = ['chat_edit']) => ({
+      ...policy({}, grantedApprovals, 'odoo_sh', 'chat'),
+      readOnly: true,
+    });
+
+    it('still allows reading', () => {
+      const decision = validator.validate(
+        { toolName: 'read_file', input: { path: 'models/sale_order.py' } },
+        readOnly(),
+      );
+      expect(decision.outcome).toBe('allowed');
+    });
+
+    it('denies a file write even when chat_edit was granted', () => {
+      const decision = validator.validate(
+        { toolName: 'create_file', input: { path: 'x.py', content: 'x' } },
+        readOnly(),
+      );
+      expect(decision.outcome).toBe('denied');
+      if (decision.outcome === 'denied') expect(decision.reason).toMatch(/production branch/);
+    });
+
+    it('denies a tool that leaves the platform even when approved', () => {
+      const decision = validator.validate(
+        { toolName: 'git_push', input: {} },
+        readOnly(['chat_edit', 'git_push']),
+      );
+      expect(decision.outcome).toBe('denied');
+    });
+  });
+
   it('allows a read tool under the default permissions', () => {
     const decision = validator.validate(
       { toolName: 'read_file', input: { path: 'models/sale_order.py' } },

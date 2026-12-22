@@ -28,7 +28,9 @@ import {
   EnvironmentDto,
   ListProjectsQueryDto,
   RemoteBranchesDto,
+  MergeToMainDto,
   RestartProjectDto,
+  UpdateEnvironmentDto,
   UpdateAgentPermissionsDto,
   UpdateProjectDto,
   UpdateProjectGitAccessDto,
@@ -290,6 +292,19 @@ export class ProjectsController {
     return this.environments.listForProject(projectId);
   }
 
+  /** Sets or clears the URL an environment is served at (Odoo Online links). */
+  @Patch(':projectId/environments/:environmentId')
+  async updateEnvironment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('environmentId', ParseUUIDPipe) environmentId: string,
+    @Body() dto: UpdateEnvironmentDto,
+  ) {
+    await this.authz.requireProjectAccess(user, projectId, { requireAdmin: true });
+    await this.environments.setUrl(projectId, environmentId, dto.url ?? null);
+    return this.environments.listForProject(projectId);
+  }
+
   /** The same probe for a project that already has a repository URL. */
   @Get(':projectId/remote-branches')
   remoteBranches(
@@ -379,8 +394,9 @@ export class ProjectsController {
   mergeToMain(
     @CurrentUser() user: AuthenticatedUser,
     @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Body() dto: MergeToMainDto,
   ) {
-    return this.projects.mergeToMain(user, projectId);
+    return this.projects.mergeToMain(user, projectId, dto?.sourceEnvironmentId);
   }
 
   /**

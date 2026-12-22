@@ -16,6 +16,8 @@ export interface EnvironmentInput {
   readonly branch: string;
   readonly kind: EnvironmentKind;
   readonly isDefaultTarget?: boolean;
+  /** Where the environment is served (https), when known. */
+  readonly url?: string | null;
 }
 
 /**
@@ -34,11 +36,32 @@ export const DEFAULT_SCAFFOLD_ENVIRONMENTS: readonly EnvironmentInput[] = [
 /** A row as this service reads it: the resolved shape plus its flag. */
 interface TrackedEnvironment extends ResolvedEnvironment {
   readonly isDefaultTarget: boolean;
+  readonly url: string | null;
 }
 
 /** What the portal reads: the environment plus which one is the default target. */
 export interface ListedEnvironment extends ResolvedEnvironment {
   readonly isDefaultTarget: boolean;
+  readonly url: string | null;
+}
+
+/** An https URL with no credentials, or null; anything else is refused. */
+export function normaliseEnvironmentUrl(raw: string | null | undefined): string | null {
+  const value = raw?.trim();
+  if (!value) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new BadRequestException(`"${value}" is not a valid URL.`);
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new BadRequestException('An environment URL must start with https://.');
+  }
+  if (parsed.username || parsed.password) {
+    throw new BadRequestException('An environment URL must not carry credentials.');
+  }
+  return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
 }
 
 export interface ResolvedEnvironment {
@@ -74,7 +97,47 @@ export class ProjectEnvironmentsService {
       branch: row.branch,
       kind: row.kind,
       isDefaultTarget: row.isDefaultTarget,
+      url: row.url,
     }));
+  }
+
+  /**
+   * The environment a *conversation* belongs to. Unlike `resolveTarget` this
+   * accepts production: the workspace is split per branch, and the production
+   * branch keeps an ask-only conversation (no writes; enforced by the tool
+   * policy, see `TaskExecutionSnapshot.readOnly`).
+   */
+  async resolveForConversation(
+    projectId: string,
+    environmentId: string,
+  ): Promise<ResolvedEnvironment> {
+    const environments = await this.listWithFlags(projectId);
+    const found = environments.find((entry) => entry.id === environmentId);
+    if (!found) throw new NotFoundException('That environment does not belong to this project.');
+    return { id: found.id, name: found.name, branch: found.branch, kind: found.kind };
+  }
+
+  /** Sets or clears the URL an environment is served at (admin). */
+  async setUrl(projectId: string, environmentId: string, rawUrl: string | null): Promise<void> {
+    const url = normaliseEnvironmentUrl(rawUrl);
+    const updated = await this.database.db
+      .update(projectEnvironments)
+      .set({ url, updatedAt: new Date() })
+      .where(
+        and(
+          eq(projectEnvironments.projectId, projectId),
+          eq(projectEnvironments.id, environmentId),
+        ),
+      )
+      .returning({ id: projectEnvironments.id, name: projectEnvironments.name });
+    if (updated.length === 0) {
+      throw new NotFoundException('That environment does not belong to this project.');
+    }
+    await this.audit.record({
+      event: AUDIT_EVENTS.ENVIRONMENT_ADDED,
+      projectId,
+      metadata: { environmentId, name: updated[0].name, url, change: 'url' },
+    });
   }
 
   /**
@@ -303,6 +366,7 @@ export class ProjectEnvironmentsService {
       branch: row.branch,
       kind: row.kind as EnvironmentKind,
       isDefaultTarget: row.isDefaultTarget,
+      url: row.url ?? null,
     }));
   }
 
@@ -316,6 +380,7 @@ export class ProjectEnvironmentsService {
     // that says what to add - and declaring a production branch, which leaves a
     // project temporarily unusable, is protective and must not be refused.
     this.assertValidOne(input);
+    const url = normaliseEnvironmentUrl(input.url);
 
     const existing = await this.listWithFlags(projectId);
     if (existing.some((entry) => entry.name.toLowerCase() === input.name.trim().toLowerCase())) {
@@ -336,6 +401,7 @@ export class ProjectEnvironmentsService {
         kind: input.kind,
         // Never on creation: changing the default is a separate, deliberate act.
         isDefaultTarget: false,
+        url,
       })
       .returning();
 

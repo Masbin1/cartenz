@@ -30,7 +30,25 @@ export interface ToolPolicyContext {
   readonly executionMode: ExecutionMode | null;
   /** The kind of task the tool request belongs to (ADR-029). */
   readonly taskKind: AgentTaskKind;
+  /**
+   * An ask-only task: a conversation on the production branch. Every tool
+   * that writes (files, commits, pushes, records, the browser) is refused, so
+   * the live branch can be asked about but never changed from a chat.
+   */
+  readonly readOnly?: boolean;
 }
+
+/** Permissions a read-only (production) conversation may never exercise. */
+const WRITE_PERMISSIONS: readonly AgentPermission[] = [
+  'repository_write',
+  'git_commit',
+  'git_push',
+  'database_record_write',
+  'odoo_customize',
+  'restart_odoo',
+  'production_deploy',
+  'browser_control',
+];
 
 /**
  * The permission validator of chapter 7.
@@ -80,6 +98,15 @@ export class ToolPermissionValidator {
           reason: `${tool.name} is not available in this project's execution mode`,
         };
       }
+    }
+
+    if (context.readOnly === true && (WRITE_PERMISSIONS.includes(tool.permission) || tool.leavesPlatform)) {
+      return {
+        outcome: 'denied',
+        reason:
+          `${tool.name} changes something, and this conversation is on the production branch, ` +
+          'which is ask-only. Make the change on another branch and deploy it.',
+      };
     }
 
     if (context.agentPermissions[tool.permission] !== true) {
