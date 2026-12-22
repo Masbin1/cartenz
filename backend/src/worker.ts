@@ -16,12 +16,14 @@ import {
   PROJECT_RESTORED_INSTANCE_JOB,
   PROJECT_CONNECTED_INSTANCE_JOB,
   PROJECT_BRANCH_INSTANCE_JOB,
+  PROJECT_DATABASE_RESTORE_JOB,
 } from './core/redis/redis.constants';
 import type { AgentJobData } from './agent/orchestration/queue-agent-orchestrator';
 import { ProjectsService } from './modules/projects/projects.service';
 import type {
   BranchInstanceJobData,
   ConnectedInstanceJobData,
+  DatabaseRestoreJobData,
   ProjectRestartJobData,
   RestoredInstanceJobData,
   SelectiveProvisionJobData,
@@ -29,6 +31,7 @@ import type {
 import { ProjectRestoreService } from './modules/projects/project-restore.service';
 import { ProjectConnectedInstanceService } from './modules/projects/project-connected-instance.service';
 import { ProjectBranchInstanceService } from './modules/projects/project-branch-instance.service';
+import { ProjectDatabaseRestoreService } from './modules/projects/project-database-restore.service';
 import { EstateMonitorService } from './modules/estate/estate-monitor.service';
 
 /**
@@ -80,6 +83,7 @@ async function bootstrap(): Promise<void> {
   const restore = app.get(ProjectRestoreService);
   const connectedInstance = app.get(ProjectConnectedInstanceService);
   const branchInstances = app.get(ProjectBranchInstanceService);
+  const databaseRestores = app.get(ProjectDatabaseRestoreService);
 
   const worker = new Worker<AgentJobData>(
     AGENT_TASK_QUEUE,
@@ -117,6 +121,7 @@ async function bootstrap(): Promise<void> {
     | RestoredInstanceJobData
     | ConnectedInstanceJobData
     | BranchInstanceJobData
+    | DatabaseRestoreJobData
   >(
     PROJECT_PROVISIONING_QUEUE,
     async (
@@ -126,6 +131,7 @@ async function bootstrap(): Promise<void> {
         | RestoredInstanceJobData
         | ConnectedInstanceJobData
         | BranchInstanceJobData
+        | DatabaseRestoreJobData
       >,
     ) => {
       if (job.name === PROJECT_RESTART_JOB) {
@@ -168,6 +174,14 @@ async function bootstrap(): Promise<void> {
           `Creating branch instance ${data.instanceName} (${data.branch}) on port ${data.port}`,
         );
         await branchInstances.complete(data);
+        return;
+      }
+
+      /** "Restore database": an uploaded zip into <instance>_<label>. */
+      if (job.name === PROJECT_DATABASE_RESTORE_JOB) {
+        const data = job.data as DatabaseRestoreJobData;
+        logger.log(`Restoring database ${data.instanceName}_${data.label}`);
+        await databaseRestores.complete(data);
         return;
       }
 

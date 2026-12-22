@@ -41,6 +41,9 @@ async function bootstrap(): Promise<void> {
    * and the raw body the GitHub webhook verifies is still kept.
    */
   app.useBodyParser('json', { limit: '2mb' });
+  // "Restore database" sends a backup zip as 8 MB application/octet-stream
+  // chunks (under the portal's 12 MB proxy limit); nothing else uses raw.
+  app.useBodyParser('raw', { type: 'application/octet-stream', limit: '9mb' });
 
   app.setGlobalPrefix('api/v1');
 

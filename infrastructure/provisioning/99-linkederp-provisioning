@@ -152,7 +152,8 @@ Cmnd_Alias LINKEDERP_PROVISION = \
     /opt/cartenz/infrastructure/provisioning/project-records.sh, \
     /opt/cartenz/infrastructure/provisioning/project-logs.sh, \
     /opt/cartenz/infrastructure/provisioning/start-instance.sh, \
-    /opt/cartenz/infrastructure/provisioning/stop-instance.sh
+    /opt/cartenz/infrastructure/provisioning/stop-instance.sh, \
+    /opt/cartenz/infrastructure/provisioning/restore-database.sh
 
 cartenz ALL=(root) NOPASSWD: LINKEDERP_PROVISION
 

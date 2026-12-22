@@ -316,6 +316,13 @@
       "when": 1797930351018,
       "tag": "0044_branch_instance_master_password",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797937562054,
+      "tag": "0045_project_database_restores",
+      "breakpoints": true
     }
   ]
 }

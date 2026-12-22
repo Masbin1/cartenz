@@ -23,6 +23,7 @@ import type {
   AvailableModels,
   BranchInstance,
   BranchInstanceCapabilities,
+  DatabaseRestore,
   DailyUsagePoint,
   ProjectUsageRow,
   TaskUsageRow,
@@ -291,6 +292,41 @@ async function uploadRequest<T>(path: string, file: File): Promise<T> {
     );
   }
 
+  return payload as T;
+}
+
+/**
+ * Sends one binary chunk (application/octet-stream) and parses the JSON
+ * response. Token and refresh handling mirror `request`.
+ */
+async function binaryRequest<T>(path: string, body: Blob): Promise<T> {
+  const send = async (): Promise<Response> => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/octet-stream' };
+    const token = tokenStore.access;
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return fetch(`${BASE}${path}`, { method: 'PUT', headers, body, cache: 'no-store' });
+  };
+
+  let response = await send();
+  if (response.status === 401 && tokenStore.refresh) {
+    refreshInFlight = refreshInFlight ?? attemptRefresh();
+    const refreshed = await refreshInFlight;
+    refreshInFlight = null;
+    if (refreshed) response = await send();
+  }
+
+  const text = await response.text();
+  const payload = text.length > 0 ? safeParse(text) : null;
+  if (!response.ok) {
+    const message =
+      (payload as { message?: string } | null)?.message ??
+      `The upload failed with status ${response.status}.`;
+    throw new ApiError(
+      response.status,
+      message,
+      (payload as { correlationId?: string } | null)?.correlationId,
+    );
+  }
   return payload as T;
 }
 
@@ -738,6 +774,34 @@ export const api = {
         `/projects/${projectId}/branch-instances/${instanceId}/master-password/reveal`,
         { method: 'POST' },
       ),
+  },
+
+  /** "Restore database" on a branch instance (admins only). */
+  databaseRestores: {
+    list: (projectId: string, instanceId: string) =>
+      request<{ available: boolean; maxBytes: number; restores: DatabaseRestore[] }>(
+        `/projects/${projectId}/branch-instances/${instanceId}/database-restores`,
+      ),
+    create: (
+      projectId: string,
+      instanceId: string,
+      body: { label: string; fileName: string; sizeBytes: number },
+    ) =>
+      request<DatabaseRestore & { chunkBytes: number }>(
+        `/projects/${projectId}/branch-instances/${instanceId}/database-restores`,
+        { method: 'POST', body },
+      ),
+    chunk: (projectId: string, restoreId: string, offset: number, chunk: Blob) =>
+      binaryRequest<{ receivedBytes: number }>(
+        `/projects/${projectId}/database-restores/${restoreId}/chunk?offset=${offset}`,
+        chunk,
+      ),
+    finish: (projectId: string, restoreId: string) =>
+      request<DatabaseRestore>(`/projects/${projectId}/database-restores/${restoreId}/finish`, {
+        method: 'POST',
+      }),
+    cancel: (projectId: string, restoreId: string) =>
+      request<void>(`/projects/${projectId}/database-restores/${restoreId}`, { method: 'DELETE' }),
   },
 
   usage: {

@@ -194,6 +194,29 @@ for port in 5432 5433; do
 done
 [[ "$DB_DROPPED" -eq 1 ]] || info "database ${DB_NAME} not found on either cluster (already gone)"
 
+# Extra databases restored from the portal ("<instance>_<label>", the only
+# other names the instance's dbfilter shows). Skipped when another instance
+# directory carries that exact name, so a sibling instance whose own name
+# happens to start with "<instance>_" is never touched.
+for port in 5432 5433; do
+    while IFS= read -r extra; do
+        [[ -n "$extra" && "$extra" == "${DB_NAME}_"* ]] || continue
+        if [[ -d "/opt/odoo/projects/${extra}" || -d "/opt/odoo20/projects/${extra}" ]]; then
+            info "kept ${extra}: it is another instance's own database"
+            continue
+        fi
+        sudo -u postgres psql -p "$port" -tAc \
+            "select pg_terminate_backend(pid) from pg_stat_activity
+              where datname = '${extra}' and pid <> pg_backend_pid()" >/dev/null 2>&1 || true
+        if sudo -u postgres dropdb -p "$port" --if-exists "$extra"; then
+            info "dropped extra database ${extra} (port ${port})"
+        else
+            warn "could not drop extra database ${extra} on port ${port}"
+        fi
+    done < <(sudo -u postgres psql -p "$port" -tAc \
+        "select datname from pg_database where left(datname, length('${DB_NAME}_')) = '${DB_NAME}_'" 2>/dev/null || true)
+done
+
 # ------------------------------------------------------------------
 # 4. Remove the project directory (config, data, logs, addons — everything).
 # ------------------------------------------------------------------

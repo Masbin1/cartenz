@@ -1450,3 +1450,39 @@ describe('assertProvisioningInvocation - branch instance start/stop', () => {
   });
 });
 
+
+/**
+ * "Restore database": restore-database.sh takes exactly an instance name, a
+ * label and an upload id - never a path.
+ */
+describe('assertProvisioningInvocation - database restore', () => {
+  const createScripts = ['/opt/odoo/scripts/create_project'];
+  const script = '/opt/cartenz/infrastructure/provisioning/restore-database.sh';
+  const id = '3f2a9c1e-0b4d-4e8f-9a7b-1c2d3e4f5a6b';
+  const call = (args: string[], configured: string | null = script) =>
+    assertProvisioningInvocation(
+      args, createScripts, null, null, null, null, null, null, null, null, null, null, null, null,
+      null, null, configured,
+    );
+
+  it('permits a well-formed call', () => {
+    expect(() => call(['-n', script, 'omnisurge-staging', 'nofl', id])).not.toThrow();
+    expect(() => call(['-n', script, 'al3-main', 'test_2', id])).not.toThrow();
+  });
+
+  it('refuses a bad label, a bad upload id, a path or an extra argument', () => {
+    for (const label of ['', 'No', '-x', 'a-b', 'a/b', '../x', 'x'.repeat(21)]) {
+      expect(() => call(['-n', script, 'al3-main', label, id])).toThrow(CommandArgumentError);
+    }
+    for (const bad of ['', 'abc', '/tmp/x.zip', `${id}.zip`, id.toUpperCase()]) {
+      expect(() => call(['-n', script, 'al3-main', 'nofl', bad])).toThrow(CommandArgumentError);
+    }
+    expect(() => call(['-n', script, 'al3-main', 'nofl', id, 'x'])).toThrow(CommandArgumentError);
+    expect(() => call(['-n', script, 'BAD NAME', 'nofl', id])).toThrow(CommandArgumentError);
+    expect(() => call([script, 'al3-main', 'nofl', id])).toThrow(/non-interactively/);
+  });
+
+  it('refuses the script when it is not configured', () => {
+    expect(() => call(['-n', script, 'al3-main', 'nofl', id], null)).toThrow(/not a configured/);
+  });
+});

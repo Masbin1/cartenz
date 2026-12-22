@@ -8,6 +8,7 @@ import {
   PROJECT_RESTORED_INSTANCE_JOB,
   PROJECT_CONNECTED_INSTANCE_JOB,
   PROJECT_BRANCH_INSTANCE_JOB,
+  PROJECT_DATABASE_RESTORE_JOB,
 } from '../../core/redis/redis.constants';
 import type { OdooEdition, UserRegion } from '../../core/enums';
 
@@ -83,6 +84,12 @@ export interface BranchInstanceJobData {
   readonly repositoryUrl: string | null;
 }
 
+export interface DatabaseRestoreJobData {
+  readonly restoreId: string;
+  readonly instanceName: string;
+  readonly label: string;
+}
+
 export interface ConnectedInstanceJobData {
   readonly projectId: string;
   readonly userId: string;
@@ -133,6 +140,7 @@ export class ProjectProvisioningQueue implements OnApplicationShutdown {
   private readonly restoreQueue: Queue<RestoredInstanceJobData>;
   private readonly connectedInstanceQueue: Queue<ConnectedInstanceJobData>;
   private readonly branchInstanceQueue: Queue<BranchInstanceJobData>;
+  private readonly databaseRestoreQueue: Queue<DatabaseRestoreJobData>;
 
   constructor(redis: RedisService) {
     /**
@@ -170,6 +178,18 @@ export class ProjectProvisioningQueue implements OnApplicationShutdown {
       connection: redis.queueConnection,
       defaultJobOptions,
     });
+    this.databaseRestoreQueue = new Queue<DatabaseRestoreJobData>(PROJECT_PROVISIONING_QUEUE, {
+      connection: redis.queueConnection,
+      defaultJobOptions,
+    });
+  }
+
+  /** Queues a "Restore database" load; the id is the restore row's own. */
+  async enqueueDatabaseRestore(data: DatabaseRestoreJobData): Promise<void> {
+    await this.databaseRestoreQueue.add(PROJECT_DATABASE_RESTORE_JOB, data, {
+      jobId: `db-restore-${data.restoreId}`,
+    });
+    this.logger.log(`Queued database restore ${data.instanceName}_${data.label}`);
   }
 
   /**
@@ -288,6 +308,7 @@ export class ProjectProvisioningQueue implements OnApplicationShutdown {
     await this.queue.close();
     await this.restartQueue.close();
     await this.restoreQueue.close();
+    await this.databaseRestoreQueue.close();
     await this.connectedInstanceQueue.close();
     await this.branchInstanceQueue.close();
   }

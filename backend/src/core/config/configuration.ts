@@ -379,6 +379,20 @@ const environmentSchema = z.object({
   PROJECT_INSTANCE_STOP_SCRIPT: z
     .string()
     .default('/opt/cartenz/infrastructure/provisioning/stop-instance.sh'),
+  /**
+   * Loads an uploaded Odoo backup zip as an extra "<instance>_<label>"
+   * database of a branch instance. Empty disables "Restore database".
+   */
+  PROJECT_DB_RESTORE_SCRIPT: z
+    .string()
+    .default('/opt/cartenz/infrastructure/provisioning/restore-database.sh'),
+  /**
+   * Where uploaded backup zips are written before restore-database.sh reads
+   * them. Must match UPLOAD_DIR in that script.
+   */
+  PROJECT_DB_UPLOAD_DIR: z.string().default('/opt/cartenz/.runtime/db-uploads'),
+  /** Largest backup zip "Restore database" accepts, in MiB. */
+  PROJECT_DB_UPLOAD_MAX_MB: z.coerce.number().int().min(1).max(20480).default(2048),
 
   /**
    * Absolute path to the restored-copy script (ADR-067).
@@ -867,6 +881,10 @@ export interface AppConfig {
     readonly restartScript: string | null;
     readonly instanceStartScript: string | null;
     readonly instanceStopScript: string | null;
+    /** restore-database.sh, or null when "Restore database" is disabled. */
+    readonly dbRestoreScript: string | null;
+    readonly dbUploadDir: string;
+    readonly dbUploadMaxBytes: number;
     /**
      * The restored-copy script (ADR-067), or null when the deployment has not
      * configured one. Null disables connecting an existing project by restore:
@@ -1334,6 +1352,9 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
       restartScript: emptyToUndefined(env.PROJECT_RESTART_SCRIPT) ?? null,
       instanceStartScript: emptyToUndefined(env.PROJECT_INSTANCE_START_SCRIPT) ?? null,
       instanceStopScript: emptyToUndefined(env.PROJECT_INSTANCE_STOP_SCRIPT) ?? null,
+      dbRestoreScript: emptyToUndefined(env.PROJECT_DB_RESTORE_SCRIPT) ?? null,
+      dbUploadDir: env.PROJECT_DB_UPLOAD_DIR,
+      dbUploadMaxBytes: env.PROJECT_DB_UPLOAD_MAX_MB * 1024 * 1024,
       restoreScript: emptyToUndefined(env.PROJECT_RESTORE_SCRIPT) ?? null,
       teardownScript: emptyToUndefined(env.PROJECT_TEARDOWN_SCRIPT) ?? null,
       logsScript: emptyToUndefined(env.PROJECT_LOGS_SCRIPT) ?? null,

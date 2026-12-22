@@ -201,6 +201,8 @@ export class CommandRunner {
   /** The branch-instance start/stop scripts sudo may be asked to run. */
   private readonly instanceStartScript: string;
   private readonly instanceStopScript: string;
+  /** The "Restore database" loader (restore-database.sh). */
+  private readonly dbRestoreScript: string;
   /** Settings that enable a guarded subcommand, by setting name. */
   private readonly enabled: Readonly<Record<string, boolean>>;
 
@@ -294,6 +296,9 @@ export class CommandRunner {
       : '';
     this.instanceStopScript = config.provisioning?.enabled
       ? (config.provisioning.instanceStopScript ?? '')
+      : '';
+    this.dbRestoreScript = config.provisioning?.enabled
+      ? (config.provisioning.dbRestoreScript ?? '')
       : '';
 
     if (config.validation.enabled) {
@@ -398,6 +403,7 @@ export class CommandRunner {
         this.logsScript || null,
         this.instanceStartScript || null,
         this.instanceStopScript || null,
+        this.dbRestoreScript || null,
       );
     }
 
@@ -598,6 +604,10 @@ export function assertOdooInvocation(
 
 /** A project name the operator's provisioning scripts will accept. */
 const PROVISIONING_PROJECT_NAME = /^[a-z0-9][a-z0-9_-]{1,30}$/;
+/** restore-database.sh's label rule: the database becomes <instance>_<label>. */
+const DB_RESTORE_LABEL = /^[a-z0-9][a-z0-9_]{0,19}$/;
+/** A lowercase UUID, as crypto.randomUUID() produces. */
+const UPLOAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /**
  * ADR-056: comma-separated technical module names for a selective install.
  * Matches Task 3's sanitiser floor exactly, applied independently here.
@@ -719,6 +729,7 @@ export function assertProvisioningInvocation(
   logsScript: string | null = null,
   instanceStartScript: string | null = null,
   instanceStopScript: string | null = null,
+  dbRestoreScript: string | null = null,
 ): void {
   if (args[0] !== '-n') {
     throw new CommandArgumentError(
@@ -748,6 +759,7 @@ export function assertProvisioningInvocation(
   const isLogs = logsScript !== null && script === logsScript;
   const isInstanceStart = instanceStartScript !== null && script === instanceStartScript;
   const isInstanceStop = instanceStopScript !== null && script === instanceStopScript;
+  const isDbRestore = dbRestoreScript !== null && script === dbRestoreScript;
 
   if (
     !isCreate &&
@@ -764,7 +776,8 @@ export function assertProvisioningInvocation(
     !isTeardown &&
     !isLogs &&
     !isInstanceStart &&
-    !isInstanceStop
+    !isInstanceStop &&
+    !isDbRestore
   ) {
     const configured = [
       ...createScripts,
@@ -782,6 +795,7 @@ export function assertProvisioningInvocation(
       ...(logsScript ? [logsScript] : []),
       ...(instanceStartScript ? [instanceStartScript] : []),
       ...(instanceStopScript ? [instanceStopScript] : []),
+      ...(dbRestoreScript ? [dbRestoreScript] : []),
     ];
     throw new CommandArgumentError(
       `"${script}" is not a configured provisioning script. Configured: ` +
@@ -932,6 +946,32 @@ export function assertProvisioningInvocation(
       throw new CommandArgumentError(
         `The instance ${isInstanceStart ? 'start' : 'stop'} script takes exactly ` +
           `"-n <script> <instance-name>"; got ${args.length} arguments.`,
+      );
+    }
+    return;
+  }
+
+  // "Restore database": exactly "-n <script> <instance> <label> <upload-id>".
+  // The zip is named by an upload id the script looks up in its own fixed
+  // directory, never by a path.
+  if (isDbRestore) {
+    const label = args[3];
+    const uploadId = args[4];
+    if (!label || !DB_RESTORE_LABEL.test(label)) {
+      throw new CommandArgumentError(
+        'The database restore takes a label of lowercase letters, digits and "_" (1-20 ' +
+          `characters) as the third argument; got "${String(label)}".`,
+      );
+    }
+    if (!uploadId || !UPLOAD_ID.test(uploadId)) {
+      throw new CommandArgumentError(
+        `The database restore takes an upload id (UUID) as the fourth argument; got "${String(uploadId)}".`,
+      );
+    }
+    if (args.length !== 5) {
+      throw new CommandArgumentError(
+        `The database restore script takes exactly "-n <script> <instance> <label> <upload-id>"; ` +
+          `got ${args.length} arguments.`,
       );
     }
     return;

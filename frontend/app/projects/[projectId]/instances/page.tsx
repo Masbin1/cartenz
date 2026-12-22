@@ -13,6 +13,7 @@ import { StatusDot } from '@/components/ui/status-dot';
 import { Spinner, PageLoading } from '@/components/ui/spinner';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
+import { DatabaseRestorePanel } from '@/components/projects/database-restore-panel';
 
 function statusTone(status: BranchInstance['status']): 'success' | 'idle' | 'waiting' | 'failure' {
   switch (status) {
@@ -321,6 +322,11 @@ export default function BranchInstancesPage() {
                         <span className="font-mono">{instance.instanceName}_&lt;name&gt;</span>; other names are hidden by the dbfilter.
                       </p>
                     </div>
+                  ) : null}
+
+                  {/* Restore a backup zip as <instance>_<label> (admins only) */}
+                  {isAdmin && (instance.status === 'running' || instance.status === 'stopped') ? (
+                    <DatabaseRestorePanel projectId={projectId} instance={instance} />
                   ) : null}
 
                   {/* Actions */}

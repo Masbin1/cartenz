@@ -899,6 +899,23 @@ export interface BranchInstance {
   updatedAt: string;
 }
 
+export type DatabaseRestoreStatus = 'uploading' | 'queued' | 'restoring' | 'done' | 'failed';
+
+/** "Restore database": an uploaded backup loaded as <instance>_<label>. */
+export interface DatabaseRestore {
+  id: string;
+  branchInstanceId: string;
+  label: string;
+  databaseName: string;
+  fileName: string;
+  sizeBytes: number;
+  receivedBytes: number;
+  status: DatabaseRestoreStatus;
+  error: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
 export interface BranchInstanceCapabilities {
   provisionAvailable: boolean;
   startStopAvailable: boolean;

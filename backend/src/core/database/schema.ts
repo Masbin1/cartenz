@@ -1711,6 +1711,44 @@ export const projectBranchInstances = pgTable(
 );
 export type ProjectBranchInstanceRow = typeof projectBranchInstances.$inferSelect;
 
+/**
+ * "Restore database": an Odoo backup zip an admin uploaded, loaded as an extra
+ * "<instance>_<label>" database of a branch instance (restore-database.sh).
+ */
+export const projectDatabaseRestores = pgTable(
+  'project_database_restores',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    branchInstanceId: uuid('branch_instance_id')
+      .notNull()
+      .references(() => projectBranchInstances.id, { onDelete: 'cascade' }),
+    instanceName: text('instance_name').notNull(),
+    label: text('label').notNull(),
+    databaseName: text('database_name').notNull(),
+    fileName: text('file_name').notNull(),
+    sizeBytes: bigint('size_bytes', { mode: 'number' }).notNull(),
+    receivedBytes: bigint('received_bytes', { mode: 'number' }).notNull().default(0),
+    /** uploading | queued | restoring | done | failed */
+    status: text('status', {
+      enum: asEnum(['uploading', 'queued', 'restoring', 'done', 'failed']),
+    })
+      .notNull()
+      .default('uploading'),
+    error: text('error'),
+    requestedBy: uuid('requested_by').references(() => users.id, { onDelete: 'set null' }),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    byInstance: index('pdr_instance_idx').on(table.branchInstanceId, table.createdAt),
+  }),
+);
+export type ProjectDatabaseRestoreRow = typeof projectDatabaseRestores.$inferSelect;
+
 // ---------------------------------------------------------------------------
 // Web push (ADR-065). A subscription is one browser's registration with a
 // push service (its endpoint is that service's URL, unique to the browser

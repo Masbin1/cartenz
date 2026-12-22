@@ -27,6 +27,8 @@ import { ProjectConnectedInstanceService } from './project-connected-instance.se
 import { ProjectConnectedInstanceController } from './project-connected-instance.controller';
 import { ProjectBranchInstanceService } from './project-branch-instance.service';
 import { ProjectBranchInstanceController } from './project-branch-instance.controller';
+import { ProjectDatabaseRestoreService } from './project-database-restore.service';
+import { ProjectDatabaseRestoreController } from './project-database-restore.controller';
 import { ProjectCheckoutService } from './project-checkout.service';
 import { ProjectCheckoutController } from './project-checkout.controller';
 import { ProjectsController } from './projects.controller';
@@ -56,6 +58,7 @@ import { ProjectsService } from './projects.service';
     ProjectRestoreController,
     ProjectConnectedInstanceController,
     ProjectBranchInstanceController,
+    ProjectDatabaseRestoreController,
   ],
   providers: [
     ProjectsService,
@@ -75,6 +78,7 @@ import { ProjectsService } from './projects.service';
     ProjectRestoreService,
     ProjectConnectedInstanceService,
     ProjectBranchInstanceService,
+    ProjectDatabaseRestoreService,
     GitHubRepositoryService,
   ],
   exports: [
@@ -92,6 +96,8 @@ import { ProjectsService } from './projects.service';
     ProjectRestoreService,
     ProjectConnectedInstanceService,
     GitHubRepositoryService,
+    ProjectBranchInstanceService,
+    ProjectDatabaseRestoreService,
   ],
 })
 export class ProjectsModule {}

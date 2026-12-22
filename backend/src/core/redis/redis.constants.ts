@@ -61,6 +61,12 @@ export const PROJECT_CONNECTED_INSTANCE_JOB = 'create-connected-instance';
 export const PROJECT_BRANCH_INSTANCE_JOB = 'create-branch-instance';
 
 /**
+ * "Restore database": load an uploaded Odoo backup zip as an extra
+ * "<instance>_<label>" database. Same queue, one host action at a time.
+ */
+export const PROJECT_DATABASE_RESTORE_JOB = 'restore-database';
+
+/**
  * Pub/sub channel for a single task's event stream, in the form documented in
  * chapter 9: task:{task_id}:events.
  */

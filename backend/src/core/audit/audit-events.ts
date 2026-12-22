@@ -180,6 +180,10 @@ export const AUDIT_EVENTS = {
   PROJECT_CONNECTED_INSTANCE_FAILED: 'project.connected_instance_failed',
   PROJECT_CONNECTED_INSTANCE_PASSWORD_REVEALED: 'project.connected_instance_password_revealed',
   PROJECT_BRANCH_INSTANCE_PASSWORD_REVEALED: 'project.branch_instance_password_revealed',
+  /** "Restore database": an uploaded backup was queued / loaded / failed. */
+  PROJECT_DATABASE_RESTORE_REQUESTED: 'project.database_restore_requested',
+  PROJECT_DATABASE_RESTORE_COMPLETED: 'project.database_restore_completed',
+  PROJECT_DATABASE_RESTORE_FAILED: 'project.database_restore_failed',
   PROJECT_BACKUP_FAILED: 'project.backup_failed',
 
   /**
