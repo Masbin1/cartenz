@@ -50,6 +50,8 @@ export default function BranchInstancesPage() {
   const [availableBranches, setAvailableBranches] = useState<string[]>([]);
   const [loadingBranches, setLoadingBranches] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  // Above every early return: hooks must run in the same order on each render.
+  const [revealed, setRevealed] = useState<Record<string, string>>({});
 
   const isAdmin = user?.isAdmin ?? false;
 
@@ -139,7 +141,6 @@ export default function BranchInstancesPage() {
     }
   };
 
-  const [revealed, setRevealed] = useState<Record<string, string>>({});
   const reveal = async (instance: BranchInstance) => {
     setBusyId(instance.id);
     setError(null);
