@@ -1,14 +1,17 @@
 import {
   BadRequestException,
+  ConflictException,
   Inject,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, ne } from 'drizzle-orm';
+import { createConnection } from 'node:net';
 import { DatabaseService } from '../../core/database/database.service';
 import {
   projectBranchInstances,
+  projectConnections,
   projects,
 } from '../../core/database/schema';
 import { APP_CONFIG } from '../../core/config/config.module';
@@ -17,8 +20,13 @@ import { AuthorizationService } from '../../core/authz/authorization.service';
 import type { AuthenticatedUser } from '../../core/authz/authenticated-user';
 import { CommandRunner } from '../../core/process/command-runner.service';
 import { EstateCapacityService } from '../estate/estate-capacity.service';
-import type { OdooEdition } from '../../core/enums';
-import { ProjectProvisioningQueue } from './project-provisioning.queue';
+import { GIT_CONNECTION_TYPES, type OdooEdition, type UserRegion } from '../../core/enums';
+import { SECRETS_PROVIDER, type SecretsProvider } from '../../core/secrets/secrets.provider';
+import { effectiveRepositoryUrl } from './repository-url';
+import {
+  ProjectProvisioningQueue,
+  type BranchInstanceJobData,
+} from './project-provisioning.queue';
 
 export type BranchInstanceStatus = 'provisioning' | 'running' | 'stopped' | 'failed' | 'torn_down';
 
@@ -62,6 +70,7 @@ export class ProjectBranchInstanceService {
     private readonly capacity: EstateCapacityService,
     private readonly queue: ProjectProvisioningQueue,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Inject(SECRETS_PROVIDER) private readonly secrets: SecretsProvider,
   ) {}
 
   /** Whether start/stop of existing instances is available on this deployment. */
@@ -73,9 +82,18 @@ export class ProjectBranchInstanceService {
     );
   }
 
-  /** Whether provisioning new branch instances is available. */
+  /**
+   * Whether provisioning new branch instances is available. The worker issues
+   * HTTPS on `<instance>.<base-domain>`, so a base domain and HTTPS are part of
+   * the same gate (the shape ADR-069's connected instance uses).
+   */
   get provisionAvailable(): boolean {
-    return Boolean(this.config.provisioning?.enabled);
+    return Boolean(
+      this.config.provisioning?.enabled &&
+        this.config.provisioning.baseDomain &&
+        this.config.https?.enabled &&
+        this.config.https.email,
+    );
   }
 
   /** All branch instances for a project, ordered by branch name. */
@@ -84,7 +102,12 @@ export class ProjectBranchInstanceService {
     const rows = await this.database.db
       .select()
       .from(projectBranchInstances)
-      .where(eq(projectBranchInstances.projectId, projectId))
+      .where(
+        and(
+          eq(projectBranchInstances.projectId, projectId),
+          ne(projectBranchInstances.status, 'torn_down'),
+        ),
+      )
       .orderBy(projectBranchInstances.branch);
     return rows.map((r) => this.toPublic(r));
   }
@@ -124,6 +147,7 @@ export class ProjectBranchInstanceService {
         odooVersion: projects.odooVersion,
         region: projects.region,
         projectType: projects.projectType,
+        repositoryUrl: projects.repositoryUrl,
       })
       .from(projects)
       .where(eq(projects.id, projectId))
@@ -137,18 +161,39 @@ export class ProjectBranchInstanceService {
       );
     }
 
-    // Check branch exists in environments (or allow any branch for on_premise/repository)
-    const normalised = branch.trim().replace(/[^a-z0-9A-Z._/-]/g, '-');
-    if (!normalised) {
-      throw new BadRequestException('Branch name is invalid.');
+    // create_project selects its standard database by version; without one
+    // there is nothing to build from.
+    if (!project.odooVersion) {
+      throw new BadRequestException(
+        'This project has no Odoo version recorded, so no standard database can be selected ' +
+          'for the instance. Set the version in project settings first.',
+      );
+    }
+
+    // A git branch name, held to the same rule the pull script enforces: no
+    // leading hyphen, no whitespace, no "..". Anything else is refused rather
+    // than silently rewritten, so the instance always serves the branch named.
+    const normalised = branch.trim();
+    if (!isValidBranchName(normalised)) {
+      throw new BadRequestException(
+        `"${branch}" is not a valid branch name. Use letters, digits, ".", "_", "-" and "/", ` +
+          'not starting with "-" or "/".',
+      );
     }
 
     // Derive instance name
     const instanceName = deriveInstanceName(project.name, normalised);
+    if (!INSTANCE_NAME.test(instanceName)) {
+      throw new BadRequestException(
+        `Could not derive a valid instance name from project "${project.name}" and branch ` +
+          `"${normalised}".`,
+      );
+    }
 
-    // Check no existing instance
+    // One live instance per (project, branch). A torn-down row is replaced,
+    // a failed one must be removed (and its host resources cleaned) first.
     const [existing] = await this.database.db
-      .select({ id: projectBranchInstances.id })
+      .select({ id: projectBranchInstances.id, status: projectBranchInstances.status })
       .from(projectBranchInstances)
       .where(
         and(
@@ -158,9 +203,27 @@ export class ProjectBranchInstanceService {
       )
       .limit(1);
 
-    if (existing) {
-      throw new BadRequestException(
+    if (existing && existing.status !== 'torn_down') {
+      throw new ConflictException(
         `An instance already exists for branch "${normalised}". Remove it first to reprovision.`,
+      );
+    }
+
+    // The instance name is global on the host (unit, database, directory,
+    // Nginx site): refuse a name another live row already holds.
+    const [nameTaken] = await this.database.db
+      .select({ id: projectBranchInstances.id })
+      .from(projectBranchInstances)
+      .where(
+        and(
+          eq(projectBranchInstances.instanceName, instanceName),
+          ne(projectBranchInstances.status, 'torn_down'),
+        ),
+      )
+      .limit(1);
+    if (nameTaken) {
+      throw new ConflictException(
+        `The instance name "${instanceName}" is already in use. Choose a different branch name.`,
       );
     }
 
@@ -172,35 +235,140 @@ export class ProjectBranchInstanceService {
       );
     }
 
-    // Insert a row in provisioning state
-    const [row] = await this.database.db
-      .insert(projectBranchInstances)
-      .values({
-        projectId,
-        branch: normalised,
-        instanceName,
-        status: 'provisioning',
-        odooEdition: (project.odooEdition ?? 'community') as 'community' | 'enterprise',
-        odooVersion: project.odooVersion ?? null,
-      })
-      .returning();
+    const port = await this.allocatePort();
+    if (port === null) {
+      throw new ConflictException(
+        'No free port was found in the configured range ' +
+          `${this.config.provisioning!.portRangeStart}-${this.config.provisioning!.portRangeEnd}.`,
+      );
+    }
 
-    // Queue the actual provisioning job (same queue as connected instances)
+    const connections = await this.database.db
+      .select({
+        connectionType: projectConnections.connectionType,
+        metadata: projectConnections.metadata,
+      })
+      .from(projectConnections)
+      .where(eq(projectConnections.projectId, projectId));
+    const repositoryUrl = effectiveRepositoryUrl(project.repositoryUrl, connections);
+
+    const edition = (project.odooEdition ?? 'community') as 'community' | 'enterprise';
+    const values = {
+      projectId,
+      branch: normalised,
+      instanceName,
+      port,
+      url: null,
+      status: 'provisioning' as const,
+      odooEdition: edition,
+      odooVersion: project.odooVersion,
+      error: null,
+      provisionedAt: null,
+      updatedAt: new Date(),
+    };
+
+    const [row] = existing
+      ? await this.database.db
+          .update(projectBranchInstances)
+          .set(values)
+          .where(eq(projectBranchInstances.id, existing.id))
+          .returning()
+      : await this.database.db.insert(projectBranchInstances).values(values).returning();
+
     await this.queue.enqueueBranchInstance({
       projectBranchInstanceId: row.id,
       projectId,
+      userId: user.userId,
       instanceName,
       branch: normalised,
-      odooEdition: (project.odooEdition ?? 'community') as OdooEdition,
-      odooVersion: project.odooVersion ?? null,
-      region: project.region as import('../../core/enums').UserRegion,
+      port,
+      odooEdition: edition as OdooEdition,
+      odooVersion: project.odooVersion,
+      region: (project.region ?? 'indonesia') as UserRegion,
+      repositoryUrl: repositoryUrl ?? null,
     });
 
     this.logger.log(
-      `Branch instance "${instanceName}" queued for project ${projectId} branch "${normalised}"`,
+      `Branch instance "${instanceName}" queued for project ${projectId} branch "${normalised}" on port ${port}`,
     );
 
     return this.toPublic(row);
+  }
+
+  /**
+   * The worker-side half of `provision`: create the instance, grant addons
+   * write access, check out the branch, issue HTTPS, and record the outcome on
+   * the row. Never throws - there is no request to fail; the portal polls the
+   * row.
+   */
+  async complete(data: BranchInstanceJobData): Promise<void> {
+    const startedAt = Date.now();
+    const provisioning = this.config.provisioning!;
+    const script =
+      data.odooEdition === 'enterprise' ? provisioning.enterpriseScript : provisioning.communityScript;
+
+    this.logger.log(
+      `Creating branch instance "${data.instanceName}" (${data.odooEdition} ${data.odooVersion}) ` +
+        `on port ${data.port} for branch "${data.branch}"`,
+    );
+
+    const created = await this.runStep('create', [
+      '-n',
+      script,
+      data.instanceName,
+      String(data.port),
+      data.odooVersion,
+      data.region,
+    ]);
+    if (!created.ok) return this.markFailed(data.projectBranchInstanceId, created.error);
+
+    const granted = await this.runStep('grant', ['-n', provisioning.grantScript, data.instanceName]);
+    if (!granted.ok) return this.markFailed(data.projectBranchInstanceId, granted.error);
+
+    // The branch checkout is best-effort: an instance on the template's own
+    // addons is still a working instance, and the error is kept on the row.
+    let warning: string | null = null;
+    if (data.repositoryUrl && provisioning.pullScript) {
+      const credential = await this.gitCredential(data.projectId);
+      const pulled = await this.runStep(
+        'pull',
+        ['-n', provisioning.pullScript, data.instanceName, data.repositoryUrl, data.branch],
+        credential,
+      );
+      if (!pulled.ok) warning = `The instance is running, but branch "${data.branch}" was not checked out: ${pulled.error}`;
+    } else if (!data.repositoryUrl) {
+      warning = 'The project has no repository, so the instance runs on the standard database only.';
+    }
+
+    const domain = `${data.instanceName}.${provisioning.baseDomain}`;
+    let url = `http://${domain}`;
+    const https = await this.runStep('https', [
+      '-n',
+      this.config.https.script,
+      data.instanceName,
+      domain,
+      this.config.https.email!,
+    ]);
+    if (https.ok) {
+      url = `https://${domain}`;
+    } else {
+      warning = [warning, `HTTPS was not issued: ${https.error}`].filter(Boolean).join(' ');
+    }
+
+    await this.database.db
+      .update(projectBranchInstances)
+      .set({
+        status: 'running',
+        url,
+        provisionedAt: new Date(),
+        error: warning ? warning.slice(0, 1000) : null,
+        updatedAt: new Date(),
+      })
+      .where(eq(projectBranchInstances.id, data.projectBranchInstanceId));
+
+    this.logger.log(
+      `Branch instance "${data.instanceName}" ready at ${url} in ${Date.now() - startedAt} ms`,
+    );
   }
 
   /**
@@ -284,7 +452,7 @@ export class ProjectBranchInstanceService {
     if (result.exitCode !== 0) {
       const error = result.stderr || result.stdout || `exit ${result.exitCode}`;
       this.logger.warn(`Stop failed for "${row.instanceName}": ${error}`);
-      // Still mark as stopped — the unit may have been killed
+      throw new BadRequestException(`Failed to stop instance: ${error}`);
     }
 
     const [updated] = await this.database.db
@@ -297,52 +465,127 @@ export class ProjectBranchInstanceService {
   }
 
   /**
-   * Remove the branch instance record.
-   * Does NOT tear down the host resources — the operator must run
-   * teardown-project.sh manually for the instance name.
-   * For a full teardown call removeAndTeardown().
+   * Remove a branch instance: tear down its host resources (unit, database,
+   * directory, Nginx site, certificate) through teardown-project.sh, then mark
+   * the row torn_down. When the teardown fails nothing is marked, and the
+   * error is kept on the row so the operator can see why.
    */
   async remove(user: AuthenticatedUser, instanceId: string): Promise<void> {
     const { row, projectId } = await this.loadRow(instanceId);
     await this.authz.requireProjectAccess(user, projectId, { requireAdmin: true });
 
     if (row.status === 'running') {
+      throw new BadRequestException('Stop the instance before removing it.');
+    }
+    if (row.status === 'provisioning') {
+      throw new BadRequestException('Instance is still being provisioned.');
+    }
+    if (row.status === 'torn_down') return;
+
+    const teardownScript = this.config.provisioning?.teardownScript;
+    if (!teardownScript) {
       throw new BadRequestException(
-        'Stop the instance before removing it.',
+        'Teardown is not configured on this deployment (PROJECT_TEARDOWN_SCRIPT), so the ' +
+          "instance's host resources cannot be removed from the portal.",
       );
+    }
+
+    const result = await this.runStep('teardown', ['-n', teardownScript, row.instanceName]);
+    if (!result.ok) {
+      await this.database.db
+        .update(projectBranchInstances)
+        .set({ error: result.error.slice(0, 1000), updatedAt: new Date() })
+        .where(eq(projectBranchInstances.id, instanceId));
+      throw new BadRequestException(`Failed to remove instance: ${result.error}`);
     }
 
     await this.database.db
       .update(projectBranchInstances)
-      .set({ status: 'torn_down', updatedAt: new Date() })
+      .set({ status: 'torn_down', port: null, url: null, error: null, updatedAt: new Date() })
       .where(eq(projectBranchInstances.id, instanceId));
   }
 
-  /** Mark a branch instance as provisioned (called from the provisioning queue). */
-  async markProvisioned(
-    instanceId: string,
-    port: number,
-    url: string,
-  ): Promise<void> {
+  private async markFailed(instanceId: string, error: string): Promise<void> {
     await this.database.db
       .update(projectBranchInstances)
-      .set({
-        status: 'running',
-        port,
-        url,
-        provisionedAt: new Date(),
-        error: null,
-        updatedAt: new Date(),
-      })
+      .set({ status: 'failed', error: error.slice(0, 1000), updatedAt: new Date() })
       .where(eq(projectBranchInstances.id, instanceId));
+    this.logger.error(`Branch instance ${instanceId} failed: ${error}`);
   }
 
-  /** Mark a branch instance as failed (called from the provisioning queue). */
-  async markFailed(instanceId: string, error: string): Promise<void> {
-    await this.database.db
-      .update(projectBranchInstances)
-      .set({ status: 'failed', error, updatedAt: new Date() })
-      .where(eq(projectBranchInstances.id, instanceId));
+  /** Runs one root step through sudo, never throwing. */
+  private async runStep(
+    step: string,
+    args: readonly string[],
+    stdin?: string | null,
+  ): Promise<{ ok: true; stdout: string } | { ok: false; error: string }> {
+    try {
+      const result = await this.commands.run('sudo', [...args], {
+        cwd: '/',
+        timeoutMs: this.config.process.maxTimeoutMs,
+        ...(stdin ? { stdin } : {}),
+      });
+      if (result.exitCode !== 0) {
+        const detail = summariseTail(result.stderr || result.stdout);
+        return { ok: false, error: `The ${step} step failed: ${detail || `exit code ${result.exitCode}`}` };
+      }
+      return { ok: true, stdout: result.stdout };
+    } catch (error) {
+      return { ok: false, error: `The ${step} step failed: ${(error as Error).message}` };
+    }
+  }
+
+  /**
+   * Lowest free port pair in the configured range. Checks every column that
+   * records an instance port (provisioned, restored, connected, branch) plus
+   * the live host, so two units never compete for one socket.
+   */
+  private async allocatePort(): Promise<number | null> {
+    const { portRangeStart, portRangeEnd } = this.config.provisioning!;
+    const [provisioned, restored, connected, branches] = await Promise.all([
+      this.database.db.select({ port: projects.provisioningPort }).from(projects),
+      this.database.db.select({ port: projects.restoredPort }).from(projects),
+      this.database.db.select({ port: projects.connectedInstancePort }).from(projects),
+      this.database.db
+        .select({ port: projectBranchInstances.port })
+        .from(projectBranchInstances)
+        .where(ne(projectBranchInstances.status, 'torn_down')),
+    ]);
+    const taken = new Set(
+      [...provisioned, ...restored, ...connected, ...branches]
+        .map((row) => row.port)
+        .filter((port): port is number => port !== null),
+    );
+    for (let port = portRangeStart; port + 1 <= portRangeEnd; port += 2) {
+      if (taken.has(port) || taken.has(port + 1)) continue;
+      if ((await isPortFree(port)) && (await isPortFree(port + 1))) return port;
+    }
+    return null;
+  }
+
+  /** The project's git credential, when it has one (same selection as a pull). */
+  private async gitCredential(projectId: string): Promise<string | null> {
+    const [connection] = await this.database.db
+      .select({ secretRef: projectConnections.secretRef })
+      .from(projectConnections)
+      .where(
+        and(
+          eq(projectConnections.projectId, projectId),
+          isNotNull(projectConnections.secretRef),
+          inArray(projectConnections.connectionType, [...GIT_CONNECTION_TYPES]),
+        ),
+      )
+      .orderBy(projectConnections.createdAt)
+      .limit(1);
+    if (!connection?.secretRef) return null;
+    try {
+      return await this.secrets.read(connection.secretRef);
+    } catch (error) {
+      this.logger.warn(
+        `Could not read the git credential for project ${projectId}: ${(error as Error).message}`,
+      );
+      return null;
+    }
   }
 
   private async loadRow(instanceId: string) {
@@ -375,13 +618,37 @@ export class ProjectBranchInstanceService {
 }
 
 /**
- * Derive an Odoo-safe instance name from project name + branch.
+ * Instance names must pass the host scripts' own check
+ * (`^[a-z0-9][a-z0-9_-]{1,30}$` in create_project and teardown-project.sh),
+ * which is also CommandRunner's PROVISIONING_PROJECT_NAME rule.
+ */
+const INSTANCE_NAME = /^[a-z0-9][a-z0-9_-]{1,30}$/;
+const MAX_INSTANCE_NAME = 31;
+
+/** A git branch name the pull script accepts. */
+export function isValidBranchName(branch: string): boolean {
+  return (
+    branch.length > 0 &&
+    branch.length <= 200 &&
+    /^[A-Za-z0-9._/-]+$/.test(branch) &&
+    !branch.startsWith('-') &&
+    !branch.startsWith('/') &&
+    !branch.endsWith('/') &&
+    !branch.endsWith('.lock') &&
+    !branch.includes('..') &&
+    !branch.includes('//')
+  );
+}
+
+/**
+ * Derive a host-safe instance name from project name + branch.
  *
- * Rules (same as create_project validation):
- *   - Lowercase, only [a-z0-9_-], starts with letter/digit
- *   - Max 63 characters
+ * Lowercase, only [a-z0-9-], at most 31 characters (the host scripts' limit).
+ * The branch part is kept whole where possible; the project part is shortened
+ * first. When even that does not fit, a short hash of the branch keeps two
+ * long branch names from colliding.
  *
- * "My Project" + "feature/JIRA-123" → "my-project-feature-jira-123"
+ * "My Project" + "feature/JIRA-123" -> "my-project-feature-jira-123"
  */
 export function deriveInstanceName(projectName: string, branch: string): string {
   const slug = (s: string) =>
@@ -390,6 +657,44 @@ export function deriveInstanceName(projectName: string, branch: string): string 
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '');
 
-  const name = `${slug(projectName)}-${slug(branch)}`;
-  return name.slice(0, 63).replace(/-+$/, '');
+  const project = slug(projectName) || 'project';
+  const branchSlug = slug(branch) || 'branch';
+  const full = `${project}-${branchSlug}`;
+  if (full.length <= MAX_INSTANCE_NAME) return full;
+
+  // Shorten: project to 12, branch to the rest minus a 6-char hash.
+  const hash = shortHash(branch);
+  const projectPart = project.slice(0, 12).replace(/-+$/, '');
+  const room = MAX_INSTANCE_NAME - projectPart.length - hash.length - 2;
+  const branchPart = branchSlug.slice(0, Math.max(room, 1)).replace(/-+$/, '');
+  return `${projectPart}-${branchPart}-${hash}`.replace(/-{2,}/g, '-');
+}
+
+/** Six lowercase hex characters, stable for a given input (FNV-1a). */
+function shortHash(value: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < value.length; i += 1) {
+    h ^= value.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0').slice(0, 6);
+}
+
+function summariseTail(output: string, maxLines = 15): string {
+  return output.trim().split('\n').slice(-maxLines).join('\n').slice(0, 2000);
+}
+
+/** True when nothing on this host is listening on the given port. */
+function isPortFree(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = createConnection({ port, host: '127.0.0.1' });
+    const settle = (free: boolean) => {
+      socket.removeAllListeners();
+      socket.destroy();
+      resolve(free);
+    };
+    socket.once('connect', () => settle(false));
+    socket.once('error', () => settle(true));
+    socket.setTimeout(500, () => settle(true));
+  });
 }

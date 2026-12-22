@@ -53,6 +53,14 @@ export const PROJECT_RESTORED_INSTANCE_JOB = 'restore-existing-instance';
 export const PROJECT_CONNECTED_INSTANCE_JOB = 'create-connected-instance';
 
 /**
+ * Per-branch Odoo instance (project_branch_instances): the same
+ * create_project chain, plus a checkout of the branch and HTTPS. Same queue as
+ * the other provisioning job kinds, for the same one-host-action-at-a-time
+ * reason.
+ */
+export const PROJECT_BRANCH_INSTANCE_JOB = 'create-branch-instance';
+
+/**
  * Pub/sub channel for a single task's event stream, in the form documented in
  * chapter 9: task:{task_id}:events.
  */

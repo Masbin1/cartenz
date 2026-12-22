@@ -7,6 +7,7 @@ import {
   PROJECT_RESTART_JOB,
   PROJECT_RESTORED_INSTANCE_JOB,
   PROJECT_CONNECTED_INSTANCE_JOB,
+  PROJECT_BRANCH_INSTANCE_JOB,
 } from '../../core/redis/redis.constants';
 import type { OdooEdition, UserRegion } from '../../core/enums';
 
@@ -70,11 +71,16 @@ export interface RestoredInstanceJobData {
 export interface BranchInstanceJobData {
   readonly projectBranchInstanceId: string;
   readonly projectId: string;
+  readonly userId: string | null;
   readonly instanceName: string;
   readonly branch: string;
+  /** Allocated when queued and recorded on the row; never re-allocated here. */
+  readonly port: number;
   readonly odooEdition: OdooEdition;
-  readonly odooVersion: string | null;
+  readonly odooVersion: string;
   readonly region: UserRegion;
+  /** Null when the project has no repository: the instance runs on the template only. */
+  readonly repositoryUrl: string | null;
 }
 
 export interface ConnectedInstanceJobData {
@@ -261,7 +267,7 @@ export class ProjectProvisioningQueue implements OnApplicationShutdown {
       const state = await existing.getState();
       if (state === 'completed' || state === 'failed') await existing.remove();
     }
-    await this.branchInstanceQueue.add('branch-instance', data, { jobId });
+    await this.branchInstanceQueue.add(PROJECT_BRANCH_INSTANCE_JOB, data, { jobId });
     this.logger.log(`Queued branch instance "${data.instanceName}" for branch "${data.branch}"`);
   }
 

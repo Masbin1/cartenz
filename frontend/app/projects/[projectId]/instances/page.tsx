@@ -126,7 +126,7 @@ export default function BranchInstancesPage() {
   };
 
   const remove = async (instance: BranchInstance) => {
-    if (!window.confirm(`Remove instance for branch "${instance.branch}"? This only removes the record — to free host resources, run teardown-project.sh ${instance.instanceName} on the server.`)) return;
+    if (!window.confirm(`Permanently remove the instance for branch "${instance.branch}"? This deletes odoo-${instance.instanceName}.service, its database, files, Nginx site and certificate (a backup is attempted first). This cannot be undone.`)) return;
     setBusyId(instance.id);
     setError(null);
     try {
@@ -171,12 +171,13 @@ export default function BranchInstancesPage() {
               </button>
             </div>
             <p className="text-meta text-content-subtle">
-              Instance name: <span className="font-mono">{newBranch.trim() ? `${(project?.name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}-${newBranch.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`.slice(0, 63) : '—'}</span>
+              Instance name: <span className="font-mono">{newBranch.trim() ? previewInstanceName(project?.name ?? '', newBranch.trim()) : '—'}</span>
+              {' '}— served at <span className="font-mono">https://&lt;instance&gt;.&lt;base-domain&gt;</span> once provisioning finishes (a few minutes).
             </p>
           </form>
-        ) : !capabilities?.provisionAvailable && isAdmin ? (
+        ) : capabilities && !capabilities.provisionAvailable && isAdmin ? (
           <Alert tone="info">
-            Provisioning is not enabled on this deployment. Set <code className="code-chip">PROJECT_PROVISIONING_ENABLED=true</code> to enable it.
+            Provisioning is not enabled on this deployment. It needs <code className="code-chip">PROJECT_PROVISIONING_ENABLED=true</code>, a <code className="code-chip">PROJECT_BASE_DOMAIN</code> and HTTPS (<code className="code-chip">PROJECT_HTTPS_ENABLED</code>, <code className="code-chip">PROJECT_HTTPS_EMAIL</code>).
           </Alert>
         ) : null}
 
@@ -311,4 +312,17 @@ export default function BranchInstancesPage() {
       </div>
     </AppShell>
   );
+}
+
+/**
+ * Mirrors the backend's deriveInstanceName (project-branch-instance.service.ts)
+ * closely enough for a preview: names longer than 31 characters are shortened
+ * and suffixed with a hash by the backend, so the preview says so instead of
+ * guessing the hash.
+ */
+function previewInstanceName(projectName: string, branch: string): string {
+  const slug = (value: string) =>
+    value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const full = `${slug(projectName) || 'project'}-${slug(branch) || 'branch'}`;
+  return full.length <= 31 ? full : `${full.slice(0, 24).replace(/-+$/, '')}… (shortened)`;
 }

@@ -15,10 +15,12 @@ import {
   PROJECT_RESTART_JOB,
   PROJECT_RESTORED_INSTANCE_JOB,
   PROJECT_CONNECTED_INSTANCE_JOB,
+  PROJECT_BRANCH_INSTANCE_JOB,
 } from './core/redis/redis.constants';
 import type { AgentJobData } from './agent/orchestration/queue-agent-orchestrator';
 import { ProjectsService } from './modules/projects/projects.service';
 import type {
+  BranchInstanceJobData,
   ConnectedInstanceJobData,
   ProjectRestartJobData,
   RestoredInstanceJobData,
@@ -26,6 +28,7 @@ import type {
 } from './modules/projects/project-provisioning.queue';
 import { ProjectRestoreService } from './modules/projects/project-restore.service';
 import { ProjectConnectedInstanceService } from './modules/projects/project-connected-instance.service';
+import { ProjectBranchInstanceService } from './modules/projects/project-branch-instance.service';
 import { EstateMonitorService } from './modules/estate/estate-monitor.service';
 
 /**
@@ -76,6 +79,7 @@ async function bootstrap(): Promise<void> {
   const projects = app.get(ProjectsService);
   const restore = app.get(ProjectRestoreService);
   const connectedInstance = app.get(ProjectConnectedInstanceService);
+  const branchInstances = app.get(ProjectBranchInstanceService);
 
   const worker = new Worker<AgentJobData>(
     AGENT_TASK_QUEUE,
@@ -112,6 +116,7 @@ async function bootstrap(): Promise<void> {
     | ProjectRestartJobData
     | RestoredInstanceJobData
     | ConnectedInstanceJobData
+    | BranchInstanceJobData
   >(
     PROJECT_PROVISIONING_QUEUE,
     async (
@@ -120,6 +125,7 @@ async function bootstrap(): Promise<void> {
         | ProjectRestartJobData
         | RestoredInstanceJobData
         | ConnectedInstanceJobData
+        | BranchInstanceJobData
       >,
     ) => {
       if (job.name === PROJECT_RESTART_JOB) {
@@ -149,6 +155,19 @@ async function bootstrap(): Promise<void> {
         const data = job.data as ConnectedInstanceJobData;
         logger.log(`Creating connected instance ${data.instanceName} on port ${data.port}`);
         await connectedInstance.complete(data);
+        return;
+      }
+
+      /**
+       * Per-branch instance: create, grant, check out the branch, HTTPS.
+       * Outcome written onto the project_branch_instances row.
+       */
+      if (job.name === PROJECT_BRANCH_INSTANCE_JOB) {
+        const data = job.data as BranchInstanceJobData;
+        logger.log(
+          `Creating branch instance ${data.instanceName} (${data.branch}) on port ${data.port}`,
+        );
+        await branchInstances.complete(data);
         return;
       }
 

@@ -1408,3 +1408,37 @@ describe('assertProvisioningInvocation - restored instance (ADR-067)', () => {
     ).toThrow(/not a configured provisioning script/);
   });
 });
+
+/**
+ * Branch instances: start-instance.sh / stop-instance.sh each take exactly one
+ * instance name, held to the same rule as every other project name.
+ */
+describe('assertProvisioningInvocation - branch instance start/stop', () => {
+  const createScripts = ['/opt/odoo/scripts/create_project', '/opt/odoo/scripts/create_project_enterprise'];
+  const startScript = '/opt/cartenz/infrastructure/provisioning/start-instance.sh';
+  const stopScript = '/opt/cartenz/infrastructure/provisioning/stop-instance.sh';
+
+  const call = (args: string[], start: string | null = startScript, stop: string | null = stopScript) =>
+    assertProvisioningInvocation(
+      args, createScripts, null, null, null, null, null, null, null, null, null, null, null, null,
+      start, stop,
+    );
+
+  it('permits a well-formed start and stop call', () => {
+    expect(() => call(['-n', startScript, 'al3-staging'])).not.toThrow();
+    expect(() => call(['-n', stopScript, 'al3-staging'])).not.toThrow();
+  });
+
+  it('refuses a missing -n, an extra argument or an invalid name', () => {
+    expect(() => call([startScript, 'al3-staging'])).toThrow(/non-interactively/);
+    expect(() => call(['-n', stopScript, 'al3-staging', '--now'])).toThrow(CommandArgumentError);
+    for (const bad of ['', '-x', 'UPPER', 'a;rm -rf /', 'x'.repeat(32)]) {
+      expect(() => call(['-n', startScript, bad])).toThrow(CommandArgumentError);
+    }
+  });
+
+  it('refuses the scripts when they are not configured', () => {
+    expect(() => call(['-n', startScript, 'al3-staging'], null, null)).toThrow(/not a configured/);
+  });
+});
+

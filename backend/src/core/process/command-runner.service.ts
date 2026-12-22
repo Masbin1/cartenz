@@ -198,6 +198,9 @@ export class CommandRunner {
   private readonly teardownScript: string;
   /** The project log reader sudo may be asked to run (ADR-096). */
   private readonly logsScript: string;
+  /** The branch-instance start/stop scripts sudo may be asked to run. */
+  private readonly instanceStartScript: string;
+  private readonly instanceStopScript: string;
   /** Settings that enable a guarded subcommand, by setting name. */
   private readonly enabled: Readonly<Record<string, boolean>>;
 
@@ -282,6 +285,15 @@ export class CommandRunner {
     // switch. Read-only, the narrowest of the grants.
     this.logsScript = config.provisioning?.enabled
       ? (config.provisioning.logsScript ?? '')
+      : '';
+    // Branch instances. Same posture: empty PROJECT_INSTANCE_START_SCRIPT /
+    // PROJECT_INSTANCE_STOP_SCRIPT is the off switch. Each only starts or stops
+    // one odoo-<name>.service; nothing else is reachable through them.
+    this.instanceStartScript = config.provisioning?.enabled
+      ? (config.provisioning.instanceStartScript ?? '')
+      : '';
+    this.instanceStopScript = config.provisioning?.enabled
+      ? (config.provisioning.instanceStopScript ?? '')
       : '';
 
     if (config.validation.enabled) {
@@ -384,6 +396,8 @@ export class CommandRunner {
         this.dbSetupScript || null,
         this.recordsScript || null,
         this.logsScript || null,
+        this.instanceStartScript || null,
+        this.instanceStopScript || null,
       );
     }
 
@@ -703,6 +717,8 @@ export function assertProvisioningInvocation(
   dbSetupScript: string | null = null,
   recordsScript: string | null = null,
   logsScript: string | null = null,
+  instanceStartScript: string | null = null,
+  instanceStopScript: string | null = null,
 ): void {
   if (args[0] !== '-n') {
     throw new CommandArgumentError(
@@ -730,6 +746,8 @@ export function assertProvisioningInvocation(
   const isRestore = restoreScript !== null && script === restoreScript;
   const isTeardown = teardownScript !== null && script === teardownScript;
   const isLogs = logsScript !== null && script === logsScript;
+  const isInstanceStart = instanceStartScript !== null && script === instanceStartScript;
+  const isInstanceStop = instanceStopScript !== null && script === instanceStopScript;
 
   if (
     !isCreate &&
@@ -744,7 +762,9 @@ export function assertProvisioningInvocation(
     !isRestart &&
     !isRestore &&
     !isTeardown &&
-    !isLogs
+    !isLogs &&
+    !isInstanceStart &&
+    !isInstanceStop
   ) {
     const configured = [
       ...createScripts,
@@ -760,6 +780,8 @@ export function assertProvisioningInvocation(
       ...(restoreScript ? [restoreScript] : []),
       ...(teardownScript ? [teardownScript] : []),
       ...(logsScript ? [logsScript] : []),
+      ...(instanceStartScript ? [instanceStartScript] : []),
+      ...(instanceStopScript ? [instanceStopScript] : []),
     ];
     throw new CommandArgumentError(
       `"${script}" is not a configured provisioning script. Configured: ` +
@@ -897,6 +919,19 @@ export function assertProvisioningInvocation(
       throw new CommandArgumentError(
         `The log reader takes exactly "-n <script> <project-name> <lines>"; got ` +
           `${args.length} arguments.`,
+      );
+    }
+    return;
+  }
+
+  // Branch instances: start/stop one odoo-<name>.service. Same shape as the
+  // teardown script - one instance name and nothing else - and the name is
+  // held to the same project-name rule checked above.
+  if (isInstanceStart || isInstanceStop) {
+    if (args.length !== 3) {
+      throw new CommandArgumentError(
+        `The instance ${isInstanceStart ? 'start' : 'stop'} script takes exactly ` +
+          `"-n <script> <instance-name>"; got ${args.length} arguments.`,
       );
     }
     return;
