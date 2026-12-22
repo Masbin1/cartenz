@@ -139,7 +139,10 @@ echo "=== Backing up '${PROJECT_NAME}' (database '${DB_NAME}') -> ${DEST} ==="
 
 # --- database ----------------------------------------------------------------
 echo "--- database ---"
-if ! sudo -u postgres pg_dump -p "$PG_PORT" --format=custom --file="${DEST}/db.dump" "${DB_NAME}"; then
+# pg_dump runs as postgres but DEST is root-owned 0750, so postgres cannot
+# open a file there (--file= fails "Permission denied"). Stream to stdout and
+# let this root shell write the file.
+if ! sudo -u postgres pg_dump -p "$PG_PORT" --format=custom "${DB_NAME}" > "${DEST}/db.dump"; then
     fail "pg_dump failed for '${DB_NAME}'."
 fi
 [[ -s "${DEST}/db.dump" ]] || fail "pg_dump produced an empty file."
@@ -158,14 +161,21 @@ fi
 ADDONS_PRESENT=false
 ADDONS_HEAD=""
 if [[ -d "${ADDONS_DIR}/.git" ]]; then
-    echo "--- addons repository ---"
     # Run as the odoo user: a root-run git would leave root-owned objects in a
-    # directory the running instance must keep writing to.
-    sudo -u "$ODOO_USER" -H env GIT_CONFIG_NOSYSTEM=1 git \
-        -c core.hooksPath=/dev/null \
-        -C "$ADDONS_DIR" bundle create "${DEST}/addons.bundle" --all
-    ADDONS_HEAD="$(sudo -u "$ODOO_USER" -H env GIT_CONFIG_NOSYSTEM=1 git -c core.hooksPath=/dev/null -C "$ADDONS_DIR" rev-parse HEAD 2>/dev/null || true)"
-    ADDONS_PRESENT=true
+    # directory the running instance must keep writing to. Bundle streams to
+    # stdout ("-"): the odoo user cannot write into the root-owned DEST.
+    ADDONS_HEAD="$(sudo -u "$ODOO_USER" -H env GIT_CONFIG_NOSYSTEM=1 git -c core.hooksPath=/dev/null -C "$ADDONS_DIR" rev-parse --verify -q HEAD 2>/dev/null || true)"
+    if [[ -n "$ADDONS_HEAD" ]]; then
+        echo "--- addons repository ---"
+        sudo -u "$ODOO_USER" -H env GIT_CONFIG_NOSYSTEM=1 git \
+            -c core.hooksPath=/dev/null \
+            -C "$ADDONS_DIR" bundle create - --all > "${DEST}/addons.bundle"
+        ADDONS_PRESENT=true
+    else
+        # A repository with no commits yet: git refuses an empty bundle and
+        # there is nothing to restore anyway.
+        echo "--- addons: repository at ${ADDONS_DIR} has no commits; skipped ---"
+    fi
 else
     echo "--- addons: no git repository at ${ADDONS_DIR} ---"
 fi
