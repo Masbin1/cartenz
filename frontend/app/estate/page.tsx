@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshCw, Server } from 'lucide-react';
+import { ExternalLink, RefreshCw, Server } from 'lucide-react';
 import { useRequireAuth } from '@/lib/auth';
 import { ApiError, api } from '@/lib/api';
 import type { EstateOverview } from '@/lib/types';
@@ -215,8 +215,14 @@ export default function EstatePage() {
 
           <Section title="Instances">
             {!overview ? (
-              <div className="panel">
-                <SkeletonRows rows={3} />
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="rounded-2xl border border-surface-border bg-surface-raised p-5 space-y-3 animate-pulse">
+                    <div className="h-4 w-32 rounded bg-surface-overlay" />
+                    <div className="h-3 w-24 rounded bg-surface-overlay" />
+                    <div className="h-2 w-full rounded bg-surface-overlay" />
+                  </div>
+                ))}
               </div>
             ) : overview.instances.length === 0 ? (
               <EmptyState
@@ -226,66 +232,94 @@ export default function EstatePage() {
                 compact
               />
             ) : (
-              <div className="panel overflow-x-auto">
-                <table className="w-full min-w-[40rem] text-left">
-                  <thead>
-                    <tr className="border-b border-surface-border text-meta text-content-subtle">
-                      <th className="px-5 py-3 font-medium sm:px-6">Instance</th>
-                      <th className="px-3 py-3 font-medium">State</th>
-                      <th className="w-[30%] px-3 py-3 font-medium">Memory</th>
-                      <th className="px-3 py-3 font-medium">CPU</th>
-                      <th className="px-5 py-3 font-medium sm:px-6">Killed for memory</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-surface-border">
-                    {overview.instances.map((instance) => {
-                      const percent = usagePercent(instance.memoryCurrentMb, instance.memoryMaxMb);
-                      return (
-                        <tr key={instance.unit} className="text-callout">
-                          <td className="px-5 py-3.5 sm:px-6">
-                            {instance.project ? (
-                              <Link
-                                href={`/projects/${instance.project.id}`}
-                                className="font-medium text-content hover:text-accent"
-                              >
-                                {instance.project.name}
-                              </Link>
-                            ) : (
-                              <span className="font-medium text-content">{instance.name}</span>
-                            )}
-                            <span className="block font-mono text-caption text-content-subtle">
-                              {instance.unit}
-                            </span>
-                          </td>
-                          <td className="px-3 py-3.5">
-                            <StatusDot
-                              size="small"
-                              tone={instance.running ? 'success' : 'failure'}
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {overview.instances.map((instance) => {
+                  const memPercent = usagePercent(instance.memoryCurrentMb, instance.memoryMaxMb);
+                  const cpuPercent = instance.cpuPercent;
+                  const tone: StatusTone = instance.running ? 'success' : 'idle';
+                  return (
+                    <div
+                      key={instance.unit}
+                      className="flex flex-col rounded-2xl border border-surface-border bg-surface-raised p-5 gap-3"
+                    >
+                      {/* Header */}
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          {instance.project ? (
+                            <Link
+                              href={`/projects/${instance.project.id}`}
+                              className="text-body font-semibold text-content hover:text-accent truncate block"
                             >
-                              {instance.running ? 'Running' : 'Stopped'}
-                            </StatusDot>
-                          </td>
-                          <td className="px-3 py-3.5">
-                            <span className="text-content">
-                              {formatMib(instance.memoryCurrentMb)}
+                              {instance.project.name}
+                            </Link>
+                          ) : (
+                            <span className="text-body font-semibold text-content truncate block">
+                              {instance.name}
                             </span>
-                            <span className="text-content-subtle">
-                              {' '}
-                              of {instance.memoryMaxMb ? formatMib(instance.memoryMaxMb) : 'no cap'}
+                          )}
+                          <span className="font-mono text-caption text-content-subtle">{instance.unit}</span>
+                        </div>
+                        <StatusDot size="small" tone={tone}>
+                          {instance.running ? 'Running' : 'Stopped'}
+                        </StatusDot>
+                      </div>
+
+                      {/* Metrics */}
+                      <div className="space-y-2">
+                        <div>
+                          <div className="flex items-center justify-between text-meta text-content-muted mb-1">
+                            <span>CPU</span>
+                            <span className="tabular-nums">
+                              {cpuPercent === null ? '—' : `${cpuPercent.toFixed(1)} %`}
                             </span>
-                            <UsageBar percent={percent} />
-                          </td>
-                          <td className="px-3 py-3.5 text-content-muted">
-                            {instance.cpuPercent === null ? '—' : `${instance.cpuPercent}%`}
-                          </td>
-                          <td className="px-5 py-3.5 text-content-muted sm:px-6">
-                            {instance.oomKills}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                          </div>
+                          <UsageBar percent={cpuPercent} />
+                        </div>
+                        <div>
+                          <div className="flex items-center justify-between text-meta text-content-muted mb-1">
+                            <span>RAM</span>
+                            <span className="tabular-nums">
+                              {instance.memoryMaxMb
+                                ? `${memPercent ?? 0} %`
+                                : formatMib(instance.memoryCurrentMb)}
+                            </span>
+                          </div>
+                          <UsageBar percent={memPercent} />
+                        </div>
+                      </div>
+
+                      {/* Footer */}
+                      <div className="flex items-center justify-between gap-2 mt-auto pt-1 border-t border-surface-border">
+                        <span className="text-meta text-content-subtle truncate">
+                          {instance.memoryMaxMb
+                            ? `${formatMib(instance.memoryCurrentMb)} / ${formatMib(instance.memoryMaxMb)}`
+                            : `${formatMib(instance.memoryCurrentMb)} · no cap`}
+                          {instance.oomKills > 0
+                            ? ` · ${instance.oomKills} OOM kill${instance.oomKills === 1 ? '' : 's'}`
+                            : ''}
+                        </span>
+                        {instance.project && (
+                          <div className="flex items-center gap-2">
+                            <Link
+                              href={`/projects/${instance.project.id}/instances`}
+                              className="text-meta text-content-subtle hover:text-accent transition-colors"
+                              title="Branch instances"
+                            >
+                              Instances
+                            </Link>
+                            <Link
+                              href={`/projects/${instance.project.id}`}
+                              className="inline-flex items-center gap-1 text-meta font-medium text-accent hover:underline shrink-0"
+                            >
+                              Open
+                              <ExternalLink className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
+                            </Link>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
             {overview?.instances.some((instance) => instance.memoryMaxMb === null) ? (

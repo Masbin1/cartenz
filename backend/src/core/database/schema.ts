@@ -1673,6 +1673,42 @@ export const projectEnvironments = pgTable(
 
 export type ProjectEnvironmentRow = typeof projectEnvironments.$inferSelect;
 
+/**
+ * Per-branch Odoo instances provisioned from a project's branches.
+ * One row per (project, branch) pair. instance_name = {project_name}-{branch}.
+ */
+export const projectBranchInstances = pgTable(
+  'project_branch_instances',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    branch: text('branch').notNull(),
+    /** Base name for the systemd unit: odoo-{instanceName}.service */
+    instanceName: text('instance_name').notNull(),
+    port: integer('port'),
+    url: text('url'),
+    /** provisioning | running | stopped | failed | torn_down */
+    status: text('status', {
+      enum: asEnum(['provisioning', 'running', 'stopped', 'failed', 'torn_down']),
+    }).notNull().default('provisioning'),
+    odooEdition: text('odoo_edition', { enum: asEnum(['community', 'enterprise']) })
+      .notNull()
+      .default('community'),
+    odooVersion: text('odoo_version'),
+    error: text('error'),
+    provisionedAt: timestamp('provisioned_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    byProject: index('pbi_project_idx').on(table.projectId),
+    uniqueBranch: uniqueIndex('pbi_project_branch_unique').on(table.projectId, table.branch),
+  }),
+);
+export type ProjectBranchInstanceRow = typeof projectBranchInstances.$inferSelect;
+
 // ---------------------------------------------------------------------------
 // Web push (ADR-065). A subscription is one browser's registration with a
 // push service (its endpoint is that service's URL, unique to the browser

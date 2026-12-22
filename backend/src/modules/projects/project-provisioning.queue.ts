@@ -67,6 +67,16 @@ export interface RestoredInstanceJobData {
  * Identifiers plus the already-allocated port (carried, never re-allocated on
  * the worker side — see `SelectiveProvisionJobData.port` for why).
  */
+export interface BranchInstanceJobData {
+  readonly projectBranchInstanceId: string;
+  readonly projectId: string;
+  readonly instanceName: string;
+  readonly branch: string;
+  readonly odooEdition: OdooEdition;
+  readonly odooVersion: string | null;
+  readonly region: UserRegion;
+}
+
 export interface ConnectedInstanceJobData {
   readonly projectId: string;
   readonly userId: string;
@@ -116,6 +126,7 @@ export class ProjectProvisioningQueue implements OnApplicationShutdown {
   private readonly restartQueue: Queue<ProjectRestartJobData>;
   private readonly restoreQueue: Queue<RestoredInstanceJobData>;
   private readonly connectedInstanceQueue: Queue<ConnectedInstanceJobData>;
+  private readonly branchInstanceQueue: Queue<BranchInstanceJobData>;
 
   constructor(redis: RedisService) {
     /**
@@ -147,6 +158,9 @@ export class ProjectProvisioningQueue implements OnApplicationShutdown {
       defaultJobOptions,
     });
     this.connectedInstanceQueue = new Queue<ConnectedInstanceJobData>(PROJECT_PROVISIONING_QUEUE, {
+      connection: redis.queueConnection,
+    });
+    this.branchInstanceQueue = new Queue<BranchInstanceJobData>(PROJECT_PROVISIONING_QUEUE, {
       connection: redis.queueConnection,
       defaultJobOptions,
     });
@@ -240,6 +254,17 @@ export class ProjectProvisioningQueue implements OnApplicationShutdown {
    * discipline as a restore: a finished job is cleared first so a retry after
    * a failure is actually re-run, not handed back the old job.
    */
+  async enqueueBranchInstance(data: BranchInstanceJobData): Promise<void> {
+    const jobId = `branch-instance-${data.instanceName}`;
+    const existing = await this.branchInstanceQueue.getJob(jobId);
+    if (existing) {
+      const state = await existing.getState();
+      if (state === 'completed' || state === 'failed') await existing.remove();
+    }
+    await this.branchInstanceQueue.add('branch-instance', data, { jobId });
+    this.logger.log(`Queued branch instance "${data.instanceName}" for branch "${data.branch}"`);
+  }
+
   async enqueueConnectedInstance(data: ConnectedInstanceJobData): Promise<void> {
     const jobId = `connected-instance-${data.instanceName}`;
     const existing = await this.connectedInstanceQueue.getJob(jobId);
@@ -258,5 +283,6 @@ export class ProjectProvisioningQueue implements OnApplicationShutdown {
     await this.restartQueue.close();
     await this.restoreQueue.close();
     await this.connectedInstanceQueue.close();
+    await this.branchInstanceQueue.close();
   }
 }

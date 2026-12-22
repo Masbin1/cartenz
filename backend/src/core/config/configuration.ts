@@ -366,6 +366,19 @@ const environmentSchema = z.object({
   PROJECT_RESTART_SCRIPT: z
     .string()
     .default('/opt/cartenz/infrastructure/provisioning/restart-project.sh'),
+  /**
+   * Script that starts a named instance's systemd unit.
+   * Empty disables the start/stop feature for branch instances.
+   */
+  PROJECT_INSTANCE_START_SCRIPT: z
+    .string()
+    .default('/opt/cartenz/infrastructure/provisioning/start-instance.sh'),
+  /**
+   * Script that stops a named instance's systemd unit.
+   */
+  PROJECT_INSTANCE_STOP_SCRIPT: z
+    .string()
+    .default('/opt/cartenz/infrastructure/provisioning/stop-instance.sh'),
 
   /**
    * Absolute path to the restored-copy script (ADR-067).
@@ -852,6 +865,8 @@ export interface AppConfig {
      * guard refuses the invocation and the portal does not offer it.
      */
     readonly restartScript: string | null;
+    readonly instanceStartScript: string | null;
+    readonly instanceStopScript: string | null;
     /**
      * The restored-copy script (ADR-067), or null when the deployment has not
      * configured one. Null disables connecting an existing project by restore:
@@ -1317,6 +1332,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
       dbSetupScript: emptyToUndefined(env.PROJECT_DB_SETUP_SCRIPT) ?? null,
       recordsScript: emptyToUndefined(env.PROJECT_RECORDS_SCRIPT) ?? null,
       restartScript: emptyToUndefined(env.PROJECT_RESTART_SCRIPT) ?? null,
+      instanceStartScript: emptyToUndefined(env.PROJECT_INSTANCE_START_SCRIPT) ?? null,
+      instanceStopScript: emptyToUndefined(env.PROJECT_INSTANCE_STOP_SCRIPT) ?? null,
       restoreScript: emptyToUndefined(env.PROJECT_RESTORE_SCRIPT) ?? null,
       teardownScript: emptyToUndefined(env.PROJECT_TEARDOWN_SCRIPT) ?? null,
       logsScript: emptyToUndefined(env.PROJECT_LOGS_SCRIPT) ?? null,

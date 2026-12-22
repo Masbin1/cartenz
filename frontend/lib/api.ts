@@ -21,6 +21,8 @@ import type {
   CodexSignInStart,
   ModelProviderId,
   AvailableModels,
+  BranchInstance,
+  BranchInstanceCapabilities,
   DailyUsagePoint,
   ProjectUsageRow,
   TaskUsageRow,
@@ -707,6 +709,30 @@ export const api = {
       ),
 
     auditLogs: (limit = 50) => request<AuditLogEntry[]>(`/settings/audit-logs?limit=${limit}`),
+  },
+
+  branchInstances: {
+    list: (projectId: string) =>
+      request<BranchInstance[]>(`/projects/${projectId}/branch-instances`),
+    capabilities: (projectId: string) =>
+      request<BranchInstanceCapabilities>(`/projects/${projectId}/branch-instances/capabilities`),
+    provision: (projectId: string, branch: string) =>
+      request<BranchInstance>(`/projects/${projectId}/branch-instances`, {
+        method: 'POST',
+        body: { branch },
+      }),
+    start: (projectId: string, instanceId: string) =>
+      request<BranchInstance>(`/projects/${projectId}/branch-instances/${instanceId}/start`, {
+        method: 'PUT',
+      }),
+    stop: (projectId: string, instanceId: string) =>
+      request<BranchInstance>(`/projects/${projectId}/branch-instances/${instanceId}/stop`, {
+        method: 'PUT',
+      }),
+    remove: (projectId: string, instanceId: string) =>
+      request<void>(`/projects/${projectId}/branch-instances/${instanceId}`, {
+        method: 'DELETE',
+      }),
   },
 
   usage: {

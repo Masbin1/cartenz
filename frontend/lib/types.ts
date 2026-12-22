@@ -876,6 +876,33 @@ export interface ClaudeSignInStart {
 export type CodexSignInStart = ClaudeSignInStart;
 
 // ---------------------------------------------------------------------------
+// Branch instance types
+// ---------------------------------------------------------------------------
+
+export type BranchInstanceStatus = 'provisioning' | 'running' | 'stopped' | 'failed' | 'torn_down';
+
+export interface BranchInstance {
+  id: string;
+  projectId: string;
+  branch: string;
+  instanceName: string;
+  port: number | null;
+  url: string | null;
+  status: BranchInstanceStatus;
+  odooEdition: 'community' | 'enterprise';
+  odooVersion: string | null;
+  error: string | null;
+  provisionedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BranchInstanceCapabilities {
+  provisionAvailable: boolean;
+  startStopAvailable: boolean;
+}
+
+// ---------------------------------------------------------------------------
 // Usage types
 // ---------------------------------------------------------------------------
 
