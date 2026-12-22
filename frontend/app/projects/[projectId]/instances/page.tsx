@@ -243,7 +243,8 @@ export default function BranchInstancesPage() {
               const busy = busyId === instance.id;
               const canStart = instance.status === 'stopped' || instance.status === 'failed';
               const canStop = instance.status === 'running';
-              const canRemove = instance.status !== 'running' && instance.status !== 'provisioning';
+              // Admins only (the API refuses anyone else too).
+              const canRemove = isAdmin && instance.status !== 'running' && instance.status !== 'provisioning';
 
               return (
                 <div
