@@ -179,6 +179,7 @@ export const AUDIT_EVENTS = {
   PROJECT_CONNECTED_INSTANCE_CREATED: 'project.connected_instance_created',
   PROJECT_CONNECTED_INSTANCE_FAILED: 'project.connected_instance_failed',
   PROJECT_CONNECTED_INSTANCE_PASSWORD_REVEALED: 'project.connected_instance_password_revealed',
+  PROJECT_BRANCH_INSTANCE_PASSWORD_REVEALED: 'project.branch_instance_password_revealed',
   PROJECT_BACKUP_FAILED: 'project.backup_failed',
 
   /**

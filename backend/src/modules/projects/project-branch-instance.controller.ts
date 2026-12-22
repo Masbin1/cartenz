@@ -77,6 +77,15 @@ export class ProjectBranchInstanceController {
     return this.service.stop(user, instanceId);
   }
 
+  @Post(':instanceId/master-password/reveal')
+  @HttpCode(HttpStatus.OK)
+  revealMasterPassword(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('instanceId', ParseUUIDPipe) instanceId: string,
+  ) {
+    return this.service.revealMasterPassword(user, instanceId);
+  }
+
   @Delete(':instanceId')
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(

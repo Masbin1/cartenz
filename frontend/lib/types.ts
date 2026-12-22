@@ -892,6 +892,8 @@ export interface BranchInstance {
   odooEdition: 'community' | 'enterprise';
   odooVersion: string | null;
   error: string | null;
+  /** A master password is held; read it with branchInstances.revealMasterPassword. */
+  hasMasterPassword?: boolean;
   provisionedAt: string | null;
   createdAt: string;
   updatedAt: string;

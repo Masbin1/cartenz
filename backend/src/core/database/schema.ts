@@ -1698,6 +1698,8 @@ export const projectBranchInstances = pgTable(
       .default('community'),
     odooVersion: text('odoo_version'),
     error: text('error'),
+    /** secret: reference to the sealed Odoo master password; never the value. */
+    masterPasswordRef: text('master_password_ref'),
     provisionedAt: timestamp('provisioned_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

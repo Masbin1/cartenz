@@ -139,6 +139,20 @@ export default function BranchInstancesPage() {
     }
   };
 
+  const [revealed, setRevealed] = useState<Record<string, string>>({});
+  const reveal = async (instance: BranchInstance) => {
+    setBusyId(instance.id);
+    setError(null);
+    try {
+      const { masterPassword } = await api.branchInstances.revealMasterPassword(projectId, instance.id);
+      setRevealed((current) => ({ ...current, [instance.id]: masterPassword }));
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'The master password could not be revealed.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const remove = async (instance: BranchInstance) => {
     if (!window.confirm(`Permanently remove the instance for branch "${instance.branch}"? This deletes odoo-${instance.instanceName}.service, its database, files, Nginx site and certificate (a backup is attempted first). This cannot be undone.`)) return;
     setBusyId(instance.id);
@@ -270,6 +284,41 @@ export default function BranchInstancesPage() {
                   {/* Error */}
                   {instance.error ? (
                     <p className="text-meta text-state-failure line-clamp-2">{instance.error}</p>
+                  ) : null}
+
+                  {/* Master password: for /web/database/manager (restore a backup) */}
+                  {isAdmin && instance.hasMasterPassword && instance.status !== 'torn_down' ? (
+                    <div className="space-y-1 text-meta">
+                      {revealed[instance.id] ? (
+                        <>
+                          <p className="text-content-subtle">Master password — store it safely:</p>
+                          <code className="code-chip block select-all break-all">{revealed[instance.id]}</code>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void reveal(instance)}
+                          className="btn-secondary btn-sm"
+                        >
+                          Reveal master password
+                        </button>
+                      )}
+                      {instance.url ? (
+                        <a
+                          href={`${instance.url.replace(/\/+$/, '')}/web/database/manager`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="block text-accent hover:underline"
+                        >
+                          Database manager (restore / duplicate)
+                        </a>
+                      ) : null}
+                      <p className="text-content-subtle">
+                        Restore as <span className="font-mono">{instance.instanceName}</span> or{' '}
+                        <span className="font-mono">{instance.instanceName}_&lt;name&gt;</span>; other names are hidden by the dbfilter.
+                      </p>
+                    </div>
                   ) : null}
 
                   {/* Actions */}

@@ -23,6 +23,14 @@ import { EstateCapacityService } from '../estate/estate-capacity.service';
 import { GIT_CONNECTION_TYPES, type OdooEdition, type UserRegion } from '../../core/enums';
 import { SECRETS_PROVIDER, type SecretsProvider } from '../../core/secrets/secrets.provider';
 import { effectiveRepositoryUrl } from './repository-url';
+import { AuditService } from '../../core/audit/audit.service';
+import { AUDIT_EVENTS } from '../../core/audit/audit-events';
+
+/** The master password line create_project prints (same marker as ADR-069). */
+function parseMasterPassword(stdout: string): string | null {
+  const match = /Odoo Master Password:\s*\n+\s*(\S+)/.exec(stdout);
+  return match ? match[1] : null;
+}
 import {
   ProjectProvisioningQueue,
   type BranchInstanceJobData,
@@ -41,6 +49,8 @@ export interface PublicBranchInstance {
   readonly odooEdition: 'community' | 'enterprise';
   readonly odooVersion: string | null;
   readonly error: string | null;
+  /** Whether a master password is held; the value only via revealMasterPassword. */
+  readonly hasMasterPassword: boolean;
   readonly provisionedAt: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -71,6 +81,7 @@ export class ProjectBranchInstanceService {
     private readonly queue: ProjectProvisioningQueue,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(SECRETS_PROVIDER) private readonly secrets: SecretsProvider,
+    private readonly audit: AuditService,
   ) {}
 
   /** Whether start/stop of existing instances is available on this deployment. */
@@ -329,6 +340,14 @@ export class ProjectBranchInstanceService {
     ]);
     if (!created.ok) return this.markFailed(data.projectBranchInstanceId, created.error);
 
+    // Sealed straight away: create_project prints it once and it is needed to
+    // restore a database through /web/database/manager.
+    const masterPasswordRef = await this.sealMasterPassword(
+      data.projectId,
+      data.instanceName,
+      created.stdout,
+    );
+
     const granted = await this.runStep('grant', ['-n', provisioning.grantScript, data.instanceName]);
     if (!granted.ok) return this.markFailed(data.projectBranchInstanceId, granted.error);
 
@@ -367,6 +386,7 @@ export class ProjectBranchInstanceService {
       .set({
         status: 'running',
         url,
+        masterPasswordRef,
         provisionedAt: new Date(),
         error: warning ? warning.slice(0, 1000) : null,
         updatedAt: new Date(),
@@ -605,6 +625,57 @@ export class ProjectBranchInstanceService {
     return { row, projectId: row.projectId };
   }
 
+  /**
+   * The instance's Odoo master password, for /web/database/manager
+   * (restore, duplicate, drop). Admin/owner only; every reveal is audited.
+   */
+  async revealMasterPassword(
+    user: AuthenticatedUser,
+    instanceId: string,
+  ): Promise<{ masterPassword: string }> {
+    const { row, projectId } = await this.loadRow(instanceId);
+    await this.authz.requireProjectAccess(user, projectId, { requireAdmin: true });
+    if (!row.masterPasswordRef) {
+      throw new NotFoundException(
+        'No master password is held for this instance. It was created before Cartenz stored ' +
+          'it; an operator can read admin_passwd from its odoo.conf on the host.',
+      );
+    }
+    const masterPassword = await this.secrets.read(row.masterPasswordRef);
+    await this.audit.record({
+      event: AUDIT_EVENTS.PROJECT_BRANCH_INSTANCE_PASSWORD_REVEALED,
+      projectId,
+      userId: user.userId,
+      metadata: { instanceName: row.instanceName },
+    });
+    return { masterPassword };
+  }
+
+  private async sealMasterPassword(
+    projectId: string,
+    instanceName: string,
+    createOutput: string,
+  ): Promise<string | null> {
+    const masterPassword = parseMasterPassword(createOutput);
+    if (!masterPassword) {
+      this.logger.warn(`create_project printed no master password for "${instanceName}"`);
+      return null;
+    }
+    try {
+      const sealed = await this.secrets.write({
+        projectId,
+        purpose: 'odoo-master-password',
+        value: masterPassword,
+      });
+      return sealed.ref;
+    } catch (error) {
+      this.logger.error(
+        `Could not seal the master password for "${instanceName}": ${(error as Error).message}`,
+      );
+      return null;
+    }
+  }
+
   private toPublic(row: typeof projectBranchInstances.$inferSelect): PublicBranchInstance {
     return {
       id: row.id,
@@ -617,6 +688,7 @@ export class ProjectBranchInstanceService {
       odooEdition: row.odooEdition as 'community' | 'enterprise',
       odooVersion: row.odooVersion,
       error: row.error,
+      hasMasterPassword: Boolean(row.masterPasswordRef),
       provisionedAt: row.provisionedAt?.toISOString() ?? null,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),

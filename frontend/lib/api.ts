@@ -733,6 +733,11 @@ export const api = {
       request<void>(`/projects/${projectId}/branch-instances/${instanceId}`, {
         method: 'DELETE',
       }),
+    revealMasterPassword: (projectId: string, instanceId: string) =>
+      request<{ masterPassword: string }>(
+        `/projects/${projectId}/branch-instances/${instanceId}/master-password/reveal`,
+        { method: 'POST' },
+      ),
   },
 
   usage: {
