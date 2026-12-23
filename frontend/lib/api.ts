@@ -785,7 +785,7 @@ export const api = {
     create: (
       projectId: string,
       instanceId: string,
-      body: { label: string; fileName: string; sizeBytes: number },
+      body: { label?: string; mode?: 'new' | 'replace'; fileName: string; sizeBytes: number },
     ) =>
       request<DatabaseRestore & { chunkBytes: number }>(
         `/projects/${projectId}/branch-instances/${instanceId}/database-restores`,

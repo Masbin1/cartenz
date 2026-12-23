@@ -37,6 +37,23 @@ export interface UpdateEntry {
 
 export const UPDATES: readonly UpdateEntry[] = [
   {
+    id: '2026-12-24-restore-replace',
+    date: '2026-12-24',
+    title: 'Restore a backup over the main database',
+    summary: 'Restore database can now replace a test instance’s main database instead of adding a new one.',
+    items: [
+      {
+        kind: 'new',
+        title: 'Replace the main database',
+        detail:
+          'In a branch tab, … → Restore a database backup → Replace the main database. The backup is loaded first; only when that succeeds ' +
+          'is the instance stopped, the old database and its files deleted, the backup put in its place and the instance started again. ' +
+          'You confirm by typing the instance name. The old data cannot be recovered. The restored data is neutralized as before.',
+        audience: 'admins',
+      },
+    ],
+  },
+  {
     id: '2026-12-23-branch-workspace',
     date: '2026-12-23',
     title: 'One workspace per branch',

@@ -13,16 +13,21 @@ import {
   Req,
 } from '@nestjs/common';
 import type { Request } from 'express';
-import { IsInt, IsNotEmpty, IsString, Max, MaxLength, Min } from 'class-validator';
+import { IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { CurrentUser } from '../../core/http/current-user.decorator';
 import type { AuthenticatedUser } from '../../core/authz/authenticated-user';
 import { ProjectDatabaseRestoreService } from './project-database-restore.service';
 
 class CreateDatabaseRestoreDto {
+  /** Required for mode "new"; ignored for "replace". */
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
   @MaxLength(20)
-  label!: string;
+  label?: string;
+
+  @IsOptional()
+  @IsIn(['new', 'replace'])
+  mode?: 'new' | 'replace';
 
   @IsString()
   @IsNotEmpty()

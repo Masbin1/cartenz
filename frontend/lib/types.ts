@@ -909,6 +909,8 @@ export interface DatabaseRestore {
   branchInstanceId: string;
   label: string;
   databaseName: string;
+  /** new: an extra database; replace: the instance's main database was overwritten. */
+  mode?: 'new' | 'replace';
   fileName: string;
   sizeBytes: number;
   receivedBytes: number;

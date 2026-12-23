@@ -17,7 +17,8 @@ function statusText(restore: DatabaseRestore): string {
   switch (restore.status) {
     case 'uploading': return `Uploading… ${Math.floor((restore.receivedBytes / restore.sizeBytes) * 100)}%`;
     case 'queued': return 'Waiting for the host…';
-    case 'restoring': return 'Restoring and neutralizing…';
+    case 'restoring':
+      return restore.mode === 'replace' ? 'Replacing the main database…' : 'Restoring and neutralizing…';
     case 'done': return 'Ready';
     case 'failed': return 'Failed';
   }
@@ -25,9 +26,9 @@ function statusText(restore: DatabaseRestore): string {
 
 /**
  * "Restore database" on a branch instance (admins only). Uploads an Odoo
- * backup zip in chunks, then the host loads it as a new, neutralized
- * "<instance>_<label>" database - always inside the instance's dbfilter, so it
- * shows up in the instance's database list.
+ * backup zip in chunks, then the host loads it, neutralized, either as a new
+ * "<instance>_<label>" database (inside the instance's dbfilter, so it shows
+ * up in its database list) or in place of the instance's main database.
  */
 export function DatabaseRestorePanel({
   projectId,
@@ -51,6 +52,8 @@ export function DatabaseRestorePanel({
   const [available, setAvailable] = useState(true);
   const [maxBytes, setMaxBytes] = useState(2048 * 1024 * 1024);
   const [label, setLabel] = useState('');
+  const [mode, setMode] = useState<'new' | 'replace'>('new');
+  const [confirmText, setConfirmText] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -80,7 +83,9 @@ export function DatabaseRestorePanel({
   }, [open, working, load]);
 
   const normalisedLabel = label.trim().toLowerCase();
-  const labelValid = LABEL.test(normalisedLabel);
+  const replace = mode === 'replace';
+  // Replace asks for the instance name typed back: it deletes the main database.
+  const labelValid = replace ? confirmText.trim() === instance.instanceName : LABEL.test(normalisedLabel);
   const tooBig = file ? file.size > maxBytes : false;
   const uploading = progress !== null;
 
@@ -93,7 +98,7 @@ export function DatabaseRestorePanel({
     let restoreId: string | null = null;
     try {
       const created = await api.databaseRestores.create(projectId, instance.id, {
-        label: normalisedLabel,
+        ...(replace ? { mode: 'replace' as const } : { label: normalisedLabel }),
         fileName: file.name,
         sizeBytes: file.size,
       });
@@ -113,6 +118,7 @@ export function DatabaseRestorePanel({
       await api.databaseRestores.finish(projectId, created.id);
       setFile(null);
       setLabel('');
+      setConfirmText('');
     } catch (caught) {
       if (restoreId) await api.databaseRestores.cancel(projectId, restoreId).catch(() => undefined);
       setError(
@@ -173,32 +179,89 @@ export function DatabaseRestorePanel({
               {file.name} is {formatMb(file.size)}; the limit is {formatMb(maxBytes)}.
             </p>
           ) : null}
-          <label className="block space-y-1">
-            <span className="text-content-subtle">Database label</span>
-            <input
-              type="text"
-              value={label}
-              disabled={uploading}
-              maxLength={20}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder="e.g. prod or test1"
-              className="field-input w-full"
-            />
-          </label>
-          <p className="text-content-subtle">
-            New database:{' '}
-            <span className="font-mono text-content">
-              {instance.instanceName}_{normalisedLabel || '<label>'}
-            </span>
-            {label && !labelValid ? (
-              <span className="block text-state-failure">
-                Use lowercase letters, digits and &quot;_&quot; only.
+          <fieldset className="space-y-1.5" disabled={uploading}>
+            <legend className="mb-1 text-content-subtle">Where should the backup go?</legend>
+            <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-surface-border p-2.5 has-[:checked]:border-surface-strong has-[:checked]:bg-surface-overlay/60">
+              <input
+                type="radio"
+                name="restore-mode"
+                className="mt-0.5"
+                checked={!replace}
+                onChange={() => setMode('new')}
+              />
+              <span>
+                <span className="block font-medium text-content">Add as a new database</span>
+                <span className="block text-content-subtle">
+                  The current database stays as it is. The backup becomes an extra database you can
+                  pick from the instance&apos;s database list.
+                </span>
               </span>
-            ) : null}
-          </p>
+            </label>
+            <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-surface-border p-2.5 has-[:checked]:border-state-failure/50 has-[:checked]:bg-state-failure/[0.04]">
+              <input
+                type="radio"
+                name="restore-mode"
+                className="mt-0.5"
+                checked={replace}
+                onChange={() => setMode('replace')}
+              />
+              <span>
+                <span className="block font-medium text-content">Replace the main database</span>
+                <span className="block text-content-subtle">
+                  The instance is stopped, its current database{' '}
+                  <span className="font-mono">{instance.instanceName}</span> and its files are deleted,
+                  and the backup takes its place. The old data cannot be recovered.
+                </span>
+              </span>
+            </label>
+          </fieldset>
+
+          {replace ? (
+            <label className="block space-y-1">
+              <span className="text-state-failure">
+                Type <span className="font-mono font-semibold">{instance.instanceName}</span> to confirm
+                that the current database will be deleted.
+              </span>
+              <input
+                type="text"
+                value={confirmText}
+                disabled={uploading}
+                onChange={(e) => setConfirmText(e.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+                className="field-input w-full font-mono"
+              />
+            </label>
+          ) : (
+            <>
+              <label className="block space-y-1">
+                <span className="text-content-subtle">Name for the new database</span>
+                <input
+                  type="text"
+                  value={label}
+                  disabled={uploading}
+                  maxLength={20}
+                  onChange={(e) => setLabel(e.target.value)}
+                  placeholder="e.g. prod or test1"
+                  className="field-input w-full"
+                />
+              </label>
+              <p className="text-content-subtle">
+                It will be called{' '}
+                <span className="font-mono text-content">
+                  {instance.instanceName}_{normalisedLabel || '<name>'}
+                </span>
+                {label && !labelValid ? (
+                  <span className="block text-state-failure">
+                    Use lowercase letters, digits and &quot;_&quot; only.
+                  </span>
+                ) : null}
+              </p>
+            </>
+          )}
           <p className="text-content-subtle">
-            The copy is neutralized: outgoing mail, scheduled actions and integrations are switched off.
-            Existing databases are never overwritten.
+            The restored data is neutralized: outgoing mail, scheduled actions and integrations are
+            switched off.
           </p>
 
           {uploading ? (
@@ -228,9 +291,9 @@ export function DatabaseRestorePanel({
             <button
               type="submit"
               disabled={!file || !labelValid || tooBig}
-              className="btn-primary btn-sm"
+              className={replace ? 'btn-danger btn-sm' : 'btn-primary btn-sm'}
             >
-              Upload and restore
+              {replace ? 'Upload and replace the database' : 'Upload and restore'}
             </button>
           )}
         </form>
@@ -243,7 +306,12 @@ export function DatabaseRestorePanel({
           {restores.slice(0, 5).map((restore) => (
             <li key={restore.id} className="space-y-0.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono truncate">{restore.databaseName}</span>
+                <span className="truncate">
+                  <span className="font-mono">{restore.databaseName}</span>
+                  {restore.mode === 'replace' ? (
+                    <span className="ml-1.5 text-content-subtle">(replaced main)</span>
+                  ) : null}
+                </span>
                 <span
                   className={
                     restore.status === 'done'

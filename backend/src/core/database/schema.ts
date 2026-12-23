@@ -1737,6 +1737,8 @@ export const projectDatabaseRestores = pgTable(
     instanceName: text('instance_name').notNull(),
     label: text('label').notNull(),
     databaseName: text('database_name').notNull(),
+    /** new: an extra "<instance>_<label>" database; replace: overwrite the main one. */
+    mode: text('mode', { enum: asEnum(['new', 'replace']) }).notNull().default('new'),
     fileName: text('file_name').notNull(),
     sizeBytes: bigint('size_bytes', { mode: 'number' }).notNull(),
     receivedBytes: bigint('received_bytes', { mode: 'number' }).notNull().default(0),

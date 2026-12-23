@@ -88,6 +88,8 @@ export interface DatabaseRestoreJobData {
   readonly restoreId: string;
   readonly instanceName: string;
   readonly label: string;
+  /** Replace the instance's main database instead of adding one. */
+  readonly replace?: boolean;
 }
 
 export interface ConnectedInstanceJobData {

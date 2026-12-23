@@ -37,6 +37,7 @@ export interface PublicDatabaseRestore {
   readonly branchInstanceId: string;
   readonly label: string;
   readonly databaseName: string;
+  readonly mode: 'new' | 'replace';
   readonly fileName: string;
   readonly sizeBytes: number;
   readonly receivedBytes: number;
@@ -115,7 +116,7 @@ export class ProjectDatabaseRestoreService {
     user: AuthenticatedUser,
     projectId: string,
     instanceId: string,
-    input: { label: string; fileName: string; sizeBytes: number },
+    input: { label?: string; fileName: string; sizeBytes: number; mode?: 'new' | 'replace' },
   ): Promise<PublicDatabaseRestore & { chunkBytes: number }> {
     await this.authz.requireProjectAccess(user, projectId, { requireAdmin: true });
     if (!this.available) {
@@ -128,14 +129,16 @@ export class ProjectDatabaseRestoreService {
       throw new BadRequestException('The instance must be running or stopped to restore into it.');
     }
 
-    const label = input.label.trim().toLowerCase();
+    const replace = input.mode === 'replace';
+    // Replace loads into the main database; the label is only a record of it.
+    const label = replace ? 'main' : (input.label ?? '').trim().toLowerCase();
     if (!LABEL.test(label)) {
       throw new BadRequestException(
         'The label may only hold lowercase letters, digits and "_", 1 to 20 characters, ' +
           'starting with a letter or digit.',
       );
     }
-    const databaseName = `${instance.instanceName}_${label}`;
+    const databaseName = replace ? instance.instanceName : `${instance.instanceName}_${label}`;
     if (databaseName.length > 63) {
       throw new BadRequestException('The database name would be longer than 63 characters.');
     }
@@ -166,7 +169,7 @@ export class ProjectDatabaseRestoreService {
     if (active) {
       throw new ConflictException('A restore into this instance is already in progress.');
     }
-    if (await this.databaseExists(databaseName)) {
+    if (!replace && (await this.databaseExists(databaseName))) {
       throw new ConflictException(
         `Database "${databaseName}" already exists. Choose another label, or delete it first.`,
       );
@@ -194,6 +197,7 @@ export class ProjectDatabaseRestoreService {
         instanceName: instance.instanceName,
         label,
         databaseName,
+        mode: replace ? 'replace' : 'new',
         fileName: input.fileName.slice(0, 255),
         sizeBytes: input.sizeBytes,
         requestedBy: user.userId,
@@ -272,6 +276,7 @@ export class ProjectDatabaseRestoreService {
       restoreId: row.id,
       instanceName: row.instanceName,
       label: row.label,
+      replace: row.mode === 'replace',
     });
     await this.audit.record({
       event: AUDIT_EVENTS.PROJECT_DATABASE_RESTORE_REQUESTED,
@@ -280,6 +285,7 @@ export class ProjectDatabaseRestoreService {
       metadata: {
         instanceName: row.instanceName,
         databaseName: row.databaseName,
+        mode: row.mode,
         fileName: row.fileName,
         sizeBytes: row.sizeBytes,
       },
@@ -321,7 +327,14 @@ export class ProjectDatabaseRestoreService {
       try {
         const result = await this.commands.run(
           'sudo',
-          ['-n', script, row.instanceName, row.label, row.id],
+          [
+            '-n',
+            script,
+            row.instanceName,
+            row.label,
+            row.id,
+            ...(row.mode === 'replace' ? ['--replace'] : []),
+          ],
           { cwd: '/', timeoutMs: this.config.process.maxTimeoutMs },
         );
         if (result.exitCode !== 0) {
@@ -429,6 +442,7 @@ function toPublic(row: ProjectDatabaseRestoreRow): PublicDatabaseRestore {
     branchInstanceId: row.branchInstanceId,
     label: row.label,
     databaseName: row.databaseName,
+    mode: row.mode === 'replace' ? 'replace' : 'new',
     fileName: row.fileName,
     sizeBytes: row.sizeBytes,
     receivedBytes: row.receivedBytes,
