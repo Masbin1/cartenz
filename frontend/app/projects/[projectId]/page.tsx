@@ -255,16 +255,16 @@ export default function ProjectDetailPage() {
           }
           actions={
             <>
-              <Link href={`/projects/${project.id}/settings`} className="btn-secondary">
-                <Settings2 className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
-                Settings
-              </Link>
               {odooOnline?.url ? (
                 <a href={odooOnline.url} target="_blank" rel="noreferrer" className="btn-secondary">
                   Open Odoo
                   <ArrowUpRight className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
                 </a>
               ) : null}
+              <Link href={`/projects/${project.id}/settings`} className="btn-secondary">
+                <Settings2 className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
+                Settings
+              </Link>
               <Link href={workspaceHref} className="btn-primary">
                 <MessageSquarePlus className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
                 Open workspace
