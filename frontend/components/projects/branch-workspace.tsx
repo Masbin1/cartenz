@@ -162,6 +162,7 @@ export function BranchWorkspaceHeader({
   onEnvironmentsChanged,
   browserOpen,
   onToggleBrowser,
+  extraActions,
 }: {
   project: ProjectDetail;
   environments: ProjectEnvironment[];
@@ -174,6 +175,8 @@ export function BranchWorkspaceHeader({
   /** The in-portal browser beside the conversation: whether it is open, and how to toggle it. */
   browserOpen?: boolean;
   onToggleBrowser?: () => void;
+  /** Buttons the page adds beside Open in Odoo / Browser (conversation controls). */
+  extraActions?: React.ReactNode;
 }) {
   const repositoryBacked = REPOSITORY_TYPES.includes(project.projectType);
   const [instances, setInstances] = useState<BranchInstance[]>([]);
@@ -220,8 +223,10 @@ export function BranchWorkspaceHeader({
 
   const selected = views.find((view) => view.environment.id === selectedId) ?? null;
 
+  // One bounded block: a rule above and below, and a hairline between the open
+  // branch and the row for switching, so where this header ends is unmistakable.
   return (
-    <div className="mb-6 space-y-4">
+    <div className="mb-6 divide-y divide-surface-border border-y border-surface-strong">
       {selected ? (
         <BranchCard
           key={selected.environment.id}
@@ -233,6 +238,7 @@ export function BranchWorkspaceHeader({
           onChanged={() => void loadInstances()}
           browserOpen={browserOpen}
           onToggleBrowser={onToggleBrowser}
+          extraActions={extraActions}
         />
       ) : null}
       <BranchSwitcher
@@ -286,7 +292,7 @@ function BranchSwitcher({
   if (others.length === 0 && !(isAdmin && addLabel)) return null;
 
   return (
-    <div>
+    <div className="py-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="mr-1 text-caption font-semibold uppercase tracking-wider text-content-subtle">
           Switch to
@@ -531,6 +537,7 @@ function BranchCard({
   onChanged,
   browserOpen,
   onToggleBrowser,
+  extraActions,
 }: {
   project: ProjectDetail;
   view: BranchView;
@@ -540,6 +547,7 @@ function BranchCard({
   onChanged: () => void;
   browserOpen?: boolean;
   onToggleBrowser?: () => void;
+  extraActions?: React.ReactNode;
 }) {
   const { environment, instance, live, url, state, label } = view;
   const [urlCopied, setUrlCopied] = useState(false);
@@ -619,7 +627,7 @@ function BranchCard({
       : null;
 
   return (
-    <section aria-label={`Branch ${label}`} className="animate-rise-in">
+    <section aria-label={`Branch ${label}`} className="animate-rise-in py-4">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between lg:gap-8">
         <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -699,6 +707,7 @@ function BranchCard({
                 {browserOpen ? 'Hide browser' : 'Browser'}
               </button>
             ) : null}
+            {extraActions}
             {canDeploy ? (
               <button
                 type="button"

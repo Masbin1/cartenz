@@ -669,6 +669,45 @@ export default function AgentWorkspacePage() {
             onEnvironmentsChanged={reloadEnvironments}
             browserOpen={browserOpen}
             onToggleBrowser={() => setBrowserOpen((open) => !open)}
+            extraActions={
+              <>
+                <button
+                  type="button"
+                  onClick={() => setConversationsOpen((open) => !open)}
+                  aria-pressed={conversationsOpen}
+                  className={`btn-secondary hidden lg:inline-flex ${conversationsOpen ? 'bg-surface-overlay' : ''}`}
+                  title="Your earlier conversations with the agent on this project"
+                >
+                  <PanelLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                  {conversationsOpen ? 'Hide conversations' : 'Show conversations'}
+                  <span className="tabular-nums text-content-subtle">{sessions.length}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={startNewConversation}
+                  disabled={submitting || !sessionId}
+                  className="btn-secondary"
+                  title={
+                    sessionId
+                      ? 'Start a new conversation. The next request opens it.'
+                      : 'The next request will already start a new conversation'
+                  }
+                >
+                  <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                  New conversation
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDetailsOpen((open) => !open)}
+                  aria-pressed={detailsOpen}
+                  className={`btn-secondary hidden ${browserOpen ? '' : 'lg:inline-flex'} ${detailsOpen ? 'bg-surface-overlay' : ''}`}
+                  title="The selected request's status, changed files, validation and agent"
+                >
+                  {detailsOpen ? 'Hide request details' : 'Show request details'}
+                  <PanelRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              </>
+            }
           />
         ) : null}
 
@@ -774,57 +813,15 @@ export default function AgentWorkspacePage() {
                 With the browser open the column is narrow: buttons drop to icons
                 (labels stay for screen readers) so the title keeps the room.
               */}
-              <div className="flex items-center justify-between gap-3">
-                <button
-                  type="button"
-                  onClick={() => setConversationsOpen((open) => !open)}
-                  aria-pressed={conversationsOpen}
-                  className={`btn-secondary btn-sm hidden shrink-0 lg:inline-flex ${conversationsOpen ? 'bg-surface-overlay' : ''}`}
-                  title="Your earlier conversations with the agent on this project"
-                >
-                  <PanelLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                  <span className={browserOpen ? 'lg:sr-only' : ''}>
-                    {conversationsOpen ? 'Hide conversations' : 'Show conversations'}
-                  </span>
-                  <span className="tabular-nums text-content-subtle">{sessions.length}</span>
-                </button>
-                <div className="min-w-0 flex-1 lg:text-center">
-                  <h2 id="conversation-title" className="truncate text-headline text-content">
-                    {sessionId ? (openSession?.title ?? 'Current conversation') : 'New conversation'}
-                  </h2>
-                  {thread.length > 0 ? (
-                    <p className="meta mt-0.5 lg:sr-only">
-                      {thread.length} request{thread.length === 1 ? '' : 's'}
-                    </p>
-                  ) : null}
-                </div>
-                <button
-                  type="button"
-                  onClick={startNewConversation}
-                  disabled={submitting || !sessionId}
-                  className="btn-secondary btn-sm shrink-0"
-                  title={
-                    sessionId
-                      ? 'Start a new conversation. The next request opens it.'
-                      : 'The next request will already start a new conversation'
-                  }
-                >
-                  <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                  <span className={`hidden sm:inline ${browserOpen ? 'lg:sr-only' : ''}`}>
-                    {sessionId ? 'New conversation' : 'New conversation (next request)'}
-                  </span>
-                  <span className="sm:hidden">New</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDetailsOpen((open) => !open)}
-                  aria-pressed={detailsOpen}
-                  className={`btn-secondary btn-sm hidden shrink-0 ${browserOpen ? '' : 'lg:inline-flex'} ${detailsOpen ? 'bg-surface-overlay' : ''}`}
-                  title="The selected request's status, changed files, validation and agent"
-                >
-                  {detailsOpen ? 'Hide request details' : 'Show request details'}
-                  <PanelRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                </button>
+              <div className="min-w-0">
+                <h2 id="conversation-title" className="truncate text-headline text-content lg:text-center">
+                  {sessionId ? (openSession?.title ?? 'Current conversation') : 'New conversation'}
+                </h2>
+                {thread.length > 0 ? (
+                  <p className="meta mt-0.5 lg:text-center">
+                    {thread.length} request{thread.length === 1 ? '' : 's'}
+                  </p>
+                ) : null}
               </div>
 
               {/*
