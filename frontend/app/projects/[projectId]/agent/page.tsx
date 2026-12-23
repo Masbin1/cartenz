@@ -464,7 +464,9 @@ export default function AgentWorkspacePage() {
 
   const submitPrompt = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (prompt.trim().length < 10) {
+    // Only enforce the minimum length for new tasks, not replies in an open
+    // conversation — a one-word reply like "YES" is a legitimate response.
+    if (!sessionId && prompt.trim().length < 10) {
       setError('Describe the change in at least 10 characters.');
       return;
     }
