@@ -32,11 +32,21 @@ function statusText(restore: DatabaseRestore): string {
 export function DatabaseRestorePanel({
   projectId,
   instance,
+  initiallyOpen = false,
+  onClose,
 }: {
   projectId: string;
   instance: BranchInstance;
+  /** Open the form straight away (when a menu item, not the button, opened it). */
+  initiallyOpen?: boolean;
+  /** Called when the form is closed; the caller then stops rendering the panel. */
+  onClose?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(initiallyOpen);
+  const setOpen = (value: boolean) => {
+    setOpenState(value);
+    if (!value) onClose?.();
+  };
   const [restores, setRestores] = useState<DatabaseRestore[] | null>(null);
   const [available, setAvailable] = useState(true);
   const [maxBytes, setMaxBytes] = useState(2048 * 1024 * 1024);

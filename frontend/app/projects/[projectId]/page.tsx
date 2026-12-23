@@ -218,7 +218,13 @@ export default function ProjectDetailPage() {
   const grantedCount = grantedPermissions.filter(([, granted]) => granted).length;
   const odooOnline = project.projectType === 'odoo_online' ? odooOnlineInstanceOf(project) : null;
   const odooShSignup = odooShSignupOf(project);
-  const instance = odooOnline ? ODOO_ONLINE_STATE[odooOnline.status] : INSTANCE_STATE[project.provisioning.status];
+  const instance = odooOnline
+    ? ODOO_ONLINE_STATE[odooOnline.status]
+    : project.provisioning.status === 'none' && project.connectedInstance?.status === 'ready'
+      ? { tone: 'success' as StatusTone, label: 'Instance running', pulse: false }
+      : project.provisioning.status === 'none' && project.projectType === 'odoo_sh'
+        ? { tone: 'neutral' as StatusTone, label: 'Hosted on Odoo.sh', pulse: false }
+        : INSTANCE_STATE[project.provisioning.status];
   const hasInstance =
     project.provisioning.status !== 'none' || project.connectedInstance?.status === 'ready';
   const workspaceHref = `/projects/${project.id}/agent`;
@@ -249,11 +255,6 @@ export default function ProjectDetailPage() {
           }
           actions={
             <>
-              {['on_premise', 'odoo_sh', 'repository', 'ai_project'].includes(project.projectType) ? (
-                <Link href={`/projects/${project.id}/instances`} className="btn-secondary">
-                  Manage instances
-                </Link>
-              ) : null}
               <Link href={`/projects/${project.id}/settings`} className="btn-secondary">
                 <Settings2 className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
                 Settings
@@ -265,7 +266,8 @@ export default function ProjectDetailPage() {
                 </a>
               ) : null}
               <Link href={workspaceHref} className="btn-primary">
-                Open branches
+                <MessageSquarePlus className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
+                Open workspace
               </Link>
             </>
           }
@@ -287,9 +289,14 @@ export default function ProjectDetailPage() {
                 signup={odooShSignup}
                 onConnected={() => void load()}
               />
-            ) : hasInstance ? (
+            ) : project.provisioning.status !== 'none' ? (
               <InstanceOverview provisioning={project.provisioning} />
             ) : null}
+
+            <WorkspaceIntro
+              href={workspaceHref}
+              odooOnline={project.projectType === 'odoo_online'}
+            />
 
             <Section
               title="Recent tasks"
@@ -1043,6 +1050,29 @@ function InstanceOverview({ provisioning }: { provisioning: ProjectProvisioningI
   );
 }
 
+/** Where the work happens now: one tab per branch in the workspace. */
+function WorkspaceIntro({ href, odooOnline }: { href: string; odooOnline: boolean }) {
+  return (
+    <Link
+      href={href}
+      className="group flex items-start gap-4 rounded-2xl border border-surface-border bg-surface-raised px-5 py-4 transition-colors hover:border-surface-strong"
+    >
+      <GitBranch className="mt-0.5 h-5 w-5 shrink-0 text-content-subtle" strokeWidth={1.75} aria-hidden="true" />
+      <div className="min-w-0">
+        <p className="text-body font-medium text-content group-hover:text-accent">
+          {odooOnline ? 'Work on Development' : 'Work on a branch'}
+        </p>
+        <p className="mt-0.5 text-callout text-content-muted">
+          {odooOnline
+            ? 'The workspace has a Development tab, where the agent makes changes, and a Production tab with the link to the live database.'
+            : 'The workspace has one tab per branch, each with its own conversations and test instance. Production only answers questions; changes are made on another branch and deployed from there.'}
+        </p>
+      </div>
+      <ArrowUpRight className="ml-auto mt-0.5 h-4 w-4 shrink-0 text-content-subtle" strokeWidth={1.75} aria-hidden="true" />
+    </Link>
+  );
+}
+
 /**
  * One action on the instance: what it does on the left, the control on the
  * right (below on narrow screens), and its outcome underneath.
@@ -1098,7 +1128,7 @@ function InstanceOperations({
   connectedInstanceReady,
   restart,
   dbSetup,
-  repositoryUrl,
+  repositoryUrl: _repositoryUrl,
   defaultBranch,
   isAdmin,
 }: {
@@ -1218,48 +1248,6 @@ function InstanceOperations({
     }
   }, [projectId, defaultBranch]);
 
-  /**
-   * Ship to production (ADR-057): promote staging onto main, then bring the
-   * instance onto main and serve it.
-   *
-   * Two separate routes, sequenced here because that is the common case the ADR
-   * calls out: "get what I just promted on staging actually live". Merge first
-   * and only restart if it landed — restarting onto main after a merge that
-   * failed would deploy whatever main already held, which is not what pressing
-   * this button means.
-   */
-  const [shipping, setShipping] = useState(false);
-  const [shipError, setShipError] = useState<string | null>(null);
-  const [shipStage, setShipStage] = useState<'idle' | 'merging' | 'restarting' | 'queued'>('idle');
-  const [merged, setMerged] = useState<string | null>(null);
-
-  const shipToProduction = useCallback(async () => {
-    setShipping(true);
-    setShipError(null);
-    setMerged(null);
-    try {
-      setShipStage('merging');
-      const merge = await api.projects.mergeToMain(projectId);
-      if (!merge.ok) {
-        setShipError(merge.message);
-        setShipStage('idle');
-        return;
-      }
-      setMerged(merge.commit);
-
-      // Queued, not awaited: the upgrade can outlast a request. The restart
-      // status the page already polls reports the outcome.
-      setShipStage('restarting');
-      await api.projects.restart(projectId, 'main');
-      setShipStage('queued');
-    } catch (caught) {
-      setShipError(caught instanceof ApiError ? caught.message : 'The change could not be shipped.');
-      setShipStage('idle');
-    } finally {
-      setShipping(false);
-    }
-  }, [projectId]);
-
   // A restart runs on the worker, so "in flight" is the project row's own
   // status plus the moment between the merge landing and the job being queued.
   // "Restart instance" below queues the very same job, so it counts here too —
@@ -1267,7 +1255,6 @@ function InstanceOperations({
   // upgrade onto a database the first one is still migrating.
   const restarting =
     restart.status === 'pending' ||
-    shipStage === 'queued' ||
     restartingInstance ||
     restartInstanceQueued;
 
@@ -1286,8 +1273,8 @@ function InstanceOperations({
 
   return (
     <Section
-      title="Instance operations"
-      description="Deploy, ship and back up the instance, and reach its credentials."
+      title="Production instance"
+      description="Maintenance for the production instance. To put a branch live, use Deploy to production on its tab in the workspace."
     >
       <div className="panel divide-y divide-surface-border">
         {canReveal && provisioned ? (
@@ -1398,45 +1385,6 @@ function InstanceOperations({
               ))}
             {dbSetupQueued ? <Outcome tone="success">Setup queued.</Outcome> : null}
             {dbSetupTriggerError ? <Outcome tone="failure">{dbSetupTriggerError}</Outcome> : null}
-          </OperationRow>
-        ) : null}
-
-        {canReveal && repositoryUrl && provisioned ? (
-          <OperationRow
-            title="Ship to production"
-            description="Merges this project's staging branch onto main (conflicts resolve in staging's favour), then upgrades and restarts the instance onto it. The instance is briefly stopped while the upgrade runs."
-            action={
-              <button
-                type="button"
-                onClick={() => void shipToProduction()}
-                disabled={shipping || restarting}
-                className="btn-secondary"
-              >
-                {shipping || restarting ? <Spinner className="h-3.5 w-3.5" /> : null}
-                {shipStage === 'merging'
-                  ? 'Merging staging into main…'
-                  : shipStage === 'restarting' || restarting
-                    ? 'Upgrading and restarting…'
-                    : 'Ship staging to production'}
-              </button>
-            }
-          >
-            {merged ? (
-              <Outcome tone="success">
-                Merged into main at {merged.slice(0, 8)}.
-                {shipStage === 'queued' ? ' Restart queued.' : ''}
-              </Outcome>
-            ) : null}
-            {shipError ? <Outcome tone="failure">{shipError}</Outcome> : null}
-            {restart.status !== 'none' ? (
-              <Outcome tone={restart.status === 'failed' ? 'failure' : 'neutral'}>
-                Last restart: {humanise(restart.status)}
-                {restart.branch ? ` (${restart.branch})` : ''}
-                {restart.commit ? ` @ ${restart.commit.slice(0, 8)}` : ''}
-                {restart.error ? ` — ${restart.error}` : ''}
-                {restart.restartedAt ? ` · ${relativeTime(restart.restartedAt)}` : ''}
-              </Outcome>
-            ) : null}
           </OperationRow>
         ) : null}
 

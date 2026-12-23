@@ -47,7 +47,7 @@ export const UPDATES: readonly UpdateEntry[] = [
         kind: 'new',
         title: 'Branch tabs',
         detail:
-          'Open branches on a project shows one tab per branch (for example main, Staging, Staging-V2). Each tab has its own conversations, ' +
+          'Open workspace on a project shows one tab per branch (for example main, Staging, Staging-V2). Each tab has its own conversations, ' +
           'and every request in a tab works on that branch, so there is no target to pick per prompt.',
         audience: 'everyone',
       },
@@ -77,7 +77,8 @@ export const UPDATES: readonly UpdateEntry[] = [
         kind: 'improved',
         title: 'Branch instance on the tab',
         detail:
-          'A branch’s instance (open, start, stop, restore a database) is shown on its tab. Creating an instance for a new branch also adds the branch as a tab.',
+          'Each tab shows its test instance with Open in Odoo and Deploy to production; start, stop, restore a database and the master password are in the … menu. ' +
+          'Add branch on the tab bar starts a test instance and gives the branch its own tab. Deploying shows each step (merge, then update production) in a dialog.',
         audience: 'admins',
       },
     ],

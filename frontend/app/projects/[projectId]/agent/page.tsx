@@ -41,10 +41,10 @@ import { TaskInspector } from '@/components/agent/task-inspector';
 import { BrowserPanel } from '@/components/agent/browser-panel';
 import { DiffViewer } from '@/components/diff/diff-viewer';
 import {
-  BranchPanel,
-  BranchTabs,
+  BranchWorkspaceHeader,
   defaultEnvironment,
   isProductionEnvironment,
+  tabLabel,
 } from '@/components/projects/branch-workspace';
 import { isActiveStatus, relativeTime } from '@/lib/format';
 import type { AvailableModels, ModelPickEntry } from '@/lib/types';
@@ -269,9 +269,11 @@ export default function AgentWorkspacePage() {
 
   const reloadEnvironments = useCallback(async () => {
     try {
-      setEnvironments(await api.projects.environments(projectId));
+      const list = await api.projects.environments(projectId);
+      setEnvironments(list);
+      return list;
     } catch {
-      /* keep the tabs that are shown */
+      return [];
     }
   }, [projectId]);
 
@@ -634,21 +636,14 @@ export default function AgentWorkspacePage() {
         </header>
 
         {environments.length > 0 ? (
-          <BranchTabs
+          <BranchWorkspaceHeader
             project={project}
             environments={environments}
             selectedId={environmentId || null}
             onSelect={(id) => void switchBranch(id)}
             isAdmin={user.isAdmin ?? false}
-            onEnvironmentsChanged={() => void reloadEnvironments()}
-          />
-        ) : null}
-        {currentEnvironment ? (
-          <BranchPanel
-            project={project}
-            environment={currentEnvironment}
-            isAdmin={user.isAdmin ?? false}
             mergeEnabled={capabilities?.git.pushEnabled ?? false}
+            onEnvironmentsChanged={reloadEnvironments}
           />
         ) : null}
 
@@ -883,7 +878,7 @@ export default function AgentWorkspacePage() {
                   description={
                     onProduction
                       ? 'Ask a question about the production branch. Nothing is changed from here.'
-                      : `Describe a change or ask a question. Work here stays on ${currentEnvironment?.branch ?? 'this branch'}.`
+                      : `Describe a change or ask a question. Work here stays on ${currentEnvironment ? tabLabel(project, currentEnvironment) : 'this branch'}.`
                   }
                 />
               )}
@@ -1084,11 +1079,13 @@ export default function AgentWorkspacePage() {
                     {/* The branch is chosen by the tabs above, not per request. */}
                     {currentEnvironment && project.projectType !== 'odoo_online' ? (
                       <span
-                        className="inline-flex max-w-[14rem] items-center gap-1 truncate rounded-lg bg-surface-overlay px-2 py-1 font-mono text-caption text-content-muted"
-                        title="The branch this conversation works on"
+                        className="inline-flex max-w-[14rem] items-center gap-1 truncate text-meta text-content-subtle"
+                        title="Switch branch with the tabs at the top"
                       >
-                        {currentEnvironment.branch}
-                        {onProduction ? ' · ask-only' : ''}
+                        {onProduction ? 'Question about' : 'Working on'}{' '}
+                        <span className="font-medium text-content-muted">
+                          {tabLabel(project, currentEnvironment)}
+                        </span>
                       </span>
                     ) : null}
 

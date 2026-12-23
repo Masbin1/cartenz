@@ -156,7 +156,7 @@ export function taskGuidance(task: GuidanceInput): TaskGuidance {
         tone: 'success',
         working: false,
         needsYou: false,
-        title: 'Done: review the changes',
+        title: task.hasDiff ? 'Done: review the changes' : 'Done: nothing was changed',
         description: task.hasDiff
           ? `${files ? `${files} file${files === 1 ? '' : 's'} changed` : 'The change is ready'}${
               task.branch ? ` on branch ${task.branch}` : ''
