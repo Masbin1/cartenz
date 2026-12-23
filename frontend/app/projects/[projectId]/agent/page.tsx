@@ -142,6 +142,11 @@ export default function AgentWorkspacePage() {
   const { events, connected } = useTaskStream(selectedTaskId);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const threadEndRef = useRef<HTMLDivElement>(null);
+  // The conversation box is sized to the space left under whatever sits above it
+  // (header, branch row, branch card), measured rather than guessed, so the
+  // composer at its foot is on screen without scrolling.
+  const conversationRef = useRef<HTMLElement>(null);
+  const [conversationTop, setConversationTop] = useState(104);
 
   const canDecide = user?.isAdmin ?? false;
 
@@ -359,6 +364,25 @@ export default function AgentWorkspacePage() {
     setDiff(null);
     setDiffOpen(false);
   }, [selectedTaskId, loadTask]);
+
+  useEffect(() => {
+    const box = conversationRef.current;
+    if (!box) return;
+    const measure = () => {
+      const top = box.getBoundingClientRect().top + window.scrollY;
+      setConversationTop((previous) => (Math.abs(previous - top) < 1 ? previous : Math.round(top)));
+    };
+    measure();
+    // The branch card changes height (instance state, messages, deploy notes),
+    // and so does the window; both move the box, so both re-measure.
+    const observer = new ResizeObserver(measure);
+    observer.observe(document.body);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [project, environmentId]);
 
   /** Follows the newest turn as it arrives, the way a chat window does. */
   useEffect(() => {
@@ -736,11 +760,14 @@ export default function AgentWorkspacePage() {
               From lg the conversation is one viewport tall: the composer keeps its
               natural height and the thread takes whatever is left, so the chat is
               the first thing on screen rather than a strip above the composer.
-              6.5rem is the one-line header and the page padding around it.
+              The offset is measured (see conversationTop), not a fixed 6.5rem: the
+              branch row and branch card above it vary in height.
             */}
             <section
+              ref={conversationRef}
               aria-labelledby="conversation-title"
-              className="space-y-6 lg:flex lg:h-[calc(100dvh-6.5rem)] lg:min-h-[30rem] lg:flex-col lg:space-y-3"
+              style={{ ['--conversation-top' as string]: `${conversationTop}px` }}
+              className="space-y-6 lg:flex lg:h-[calc(100dvh-var(--conversation-top)-1.5rem)] lg:min-h-[30rem] lg:flex-col lg:space-y-3"
             >
               {/*
                 With the browser open the column is narrow: buttons drop to icons
