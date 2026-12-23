@@ -5,7 +5,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUp,
   FileText,
-  Globe,
   Image as ImageIcon,
   MessagesSquare,
   PanelLeft,
@@ -668,6 +667,8 @@ export default function AgentWorkspacePage() {
             isAdmin={user.isAdmin ?? false}
             mergeEnabled={capabilities?.git.pushEnabled ?? false}
             onEnvironmentsChanged={reloadEnvironments}
+            browserOpen={browserOpen}
+            onToggleBrowser={() => setBrowserOpen((open) => !open)}
           />
         ) : null}
 
@@ -823,16 +824,6 @@ export default function AgentWorkspacePage() {
                 >
                   {detailsOpen ? 'Hide request details' : 'Show request details'}
                   <PanelRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBrowserOpen((open) => !open)}
-                  aria-pressed={browserOpen}
-                  className={`btn-secondary btn-sm hidden shrink-0 lg:inline-flex ${browserOpen ? 'bg-surface-overlay' : ''}`}
-                  title="Open a browser beside the conversation, e.g. this project's Odoo"
-                >
-                  <Globe className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                  <span className={browserOpen ? 'lg:sr-only' : ''}>{browserOpen ? 'Hide browser' : 'Browser'}</span>
                 </button>
               </div>
 

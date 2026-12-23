@@ -19,7 +19,7 @@ import {
 import { ApiError, api } from '@/lib/api';
 import type { BranchInstance, ProjectDetail, ProjectEnvironment } from '@/lib/types';
 import { Spinner } from '@/components/ui/spinner';
-import { StatusDot, type StatusTone } from '@/components/ui/status-dot';
+import type { StatusTone } from '@/components/ui/status-dot';
 import { ActionMenu, type ActionMenuItem } from '@/components/ui/action-menu';
 import { DatabaseRestorePanel } from '@/components/projects/database-restore-panel';
 
@@ -160,6 +160,8 @@ export function BranchWorkspaceHeader({
   isAdmin,
   mergeEnabled,
   onEnvironmentsChanged,
+  browserOpen,
+  onToggleBrowser,
 }: {
   project: ProjectDetail;
   environments: ProjectEnvironment[];
@@ -169,6 +171,9 @@ export function BranchWorkspaceHeader({
   mergeEnabled: boolean;
   /** Reload the environment list and return it. */
   onEnvironmentsChanged: () => Promise<ProjectEnvironment[]>;
+  /** The in-portal browser beside the conversation: whether it is open, and how to toggle it. */
+  browserOpen?: boolean;
+  onToggleBrowser?: () => void;
 }) {
   const repositoryBacked = REPOSITORY_TYPES.includes(project.projectType);
   const [instances, setInstances] = useState<BranchInstance[]>([]);
@@ -216,8 +221,21 @@ export function BranchWorkspaceHeader({
   const selected = views.find((view) => view.environment.id === selectedId) ?? null;
 
   return (
-    <div className="mb-5 space-y-3">
-      <BranchTabs
+    <div className="mb-6 space-y-4">
+      {selected ? (
+        <BranchCard
+          key={selected.environment.id}
+          project={project}
+          view={selected}
+          isAdmin={isAdmin}
+          mergeEnabled={mergeEnabled}
+          repositoryBacked={repositoryBacked}
+          onChanged={() => void loadInstances()}
+          browserOpen={browserOpen}
+          onToggleBrowser={onToggleBrowser}
+        />
+      ) : null}
+      <BranchSwitcher
         project={project}
         views={views}
         selectedId={selectedId}
@@ -232,17 +250,6 @@ export function BranchWorkspaceHeader({
         }}
         onLinkAdded={() => void onEnvironmentsChanged()}
       />
-      {selected ? (
-        <BranchCard
-          key={selected.environment.id}
-          project={project}
-          view={selected}
-          isAdmin={isAdmin}
-          mergeEnabled={mergeEnabled}
-          repositoryBacked={repositoryBacked}
-          onChanged={() => void loadInstances()}
-        />
-      ) : null}
     </div>
   );
 }
@@ -251,7 +258,7 @@ export function BranchWorkspaceHeader({
 // Tabs
 // ---------------------------------------------------------------------------
 
-function BranchTabs({
+function BranchSwitcher({
   project,
   views,
   selectedId,
@@ -274,57 +281,48 @@ function BranchTabs({
   const [adding, setAdding] = useState(false);
   const hasLive = views.some((view) => view.live);
   const addLabel = repositoryBacked ? 'Add branch' : odooOnline && !hasLive ? 'Add production link' : null;
+  const others = views.filter((view) => view.environment.id !== selectedId);
+
+  if (others.length === 0 && !(isAdmin && addLabel)) return null;
 
   return (
     <div>
-      <div className="flex items-end gap-1 overflow-x-auto border-b border-surface-border">
-        <div role="tablist" aria-label="Branches" className="flex items-end gap-1">
-          {views.map((view) => {
-            const selected = view.environment.id === selectedId;
-            return (
-              <button
-                key={view.environment.id}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => onSelect(view.environment.id)}
-                title={
-                  view.live
-                    ? `${view.label} — production. The agent only answers questions here.`
-                    : `${view.label} — the agent changes this ${odooOnline ? 'database' : 'branch'}.`
-                }
-                className={`-mb-px inline-flex items-center gap-2 whitespace-nowrap border-b-2 px-3 pb-2.5 pt-1.5 text-callout transition-colors ${
-                  selected
-                    ? 'border-accent font-medium text-content'
-                    : 'border-transparent text-content-muted hover:border-surface-strong hover:text-content'
-                }`}
-              >
-                {view.live ? (
-                  <Lock className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                ) : (
-                  <GitBranch className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                )}
-                <span>{view.label}</span>
-                {view.live ? (
-                  <span className="rounded-full bg-surface-overlay px-1.5 py-px text-caption font-medium text-content-muted">
-                    Live
-                  </span>
-                ) : view.state ? (
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${DOT[view.state.tone]}`}
-                    role="img"
-                    aria-label={view.state.label}
-                  />
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="mr-1 text-caption font-semibold uppercase tracking-wider text-content-subtle">
+          Switch to
+        </span>
+        {others.map((view) => (
+          <button
+            key={view.environment.id}
+            type="button"
+            onClick={() => onSelect(view.environment.id)}
+            title={
+              view.live
+                ? `${view.label} — production. The agent only answers questions here.`
+                : `${view.label} — the agent changes this ${odooOnline ? 'database' : 'branch'}.`
+            }
+            className="inline-flex items-center gap-2 rounded-xl border border-surface-border bg-surface-raised px-3 py-2 text-callout transition-colors hover:border-surface-strong"
+          >
+            {view.live ? (
+              <Lock className="h-3.5 w-3.5 shrink-0 text-content-subtle" strokeWidth={1.75} aria-hidden="true" />
+            ) : view.state ? (
+              <span
+                className={`h-2 w-2 shrink-0 rounded-full ${DOT[view.state.tone]}`}
+                role="img"
+                aria-label={view.state.label}
+              />
+            ) : (
+              <GitBranch className="h-3.5 w-3.5 shrink-0 text-content-subtle" strokeWidth={1.75} aria-hidden="true" />
+            )}
+            <span className="font-medium text-content">{view.label}</span>
+            <span className="text-meta text-content-subtle">{view.live ? 'production · live' : 'test'}</span>
+          </button>
+        ))}
         {isAdmin && addLabel && !adding ? (
           <button
             type="button"
             onClick={() => setAdding(true)}
-            className="-mb-px ml-1 inline-flex items-center gap-1 whitespace-nowrap border-b-2 border-transparent px-2 pb-2.5 pt-1.5 text-callout text-content-subtle hover:text-content"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-surface-strong px-3 py-2 text-callout text-content-muted transition-colors hover:border-accent hover:text-content"
           >
             <Plus className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
             {addLabel}
@@ -531,6 +529,8 @@ function BranchCard({
   mergeEnabled,
   repositoryBacked,
   onChanged,
+  browserOpen,
+  onToggleBrowser,
 }: {
   project: ProjectDetail;
   view: BranchView;
@@ -538,8 +538,11 @@ function BranchCard({
   mergeEnabled: boolean;
   repositoryBacked: boolean;
   onChanged: () => void;
+  browserOpen?: boolean;
+  onToggleBrowser?: () => void;
 }) {
   const { environment, instance, live, url, state, label } = view;
+  const [urlCopied, setUrlCopied] = useState(false);
   const odooOnline = project.projectType === 'odoo_online';
   const [busy, setBusy] = useState<null | 'start' | 'stop' | 'reveal' | 'create'>(null);
   const [message, setMessage] = useState<{ tone: 'success' | 'failure'; text: string } | null>(null);
@@ -609,70 +612,109 @@ function BranchCard({
       ? 'A copy of production. The agent makes its changes here.'
       : `Requests here change the ${label} branch. Check the result on its test instance, then deploy it to production.`;
 
+  const shownUrl = url ? url.replace(/^https?:\/\//, '').replace(/\/$/, '') : null;
+  const deployBlocked =
+    !live && repositoryBacked && !mergeEnabled
+      ? 'Blocked · this server cannot push yet'
+      : null;
+
   return (
-    <section
-      aria-label={`Branch ${label}`}
-      className="rounded-2xl border border-surface-border bg-surface-raised px-4 py-3.5 sm:px-5"
-    >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h2 className="text-body font-semibold text-content">{label}</h2>
-            {live ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-surface-overlay px-2 py-0.5 text-caption font-medium text-content-muted">
-                <Lock className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
-                {odooOnline ? 'Live' : 'Live · questions only'}
+    <section aria-label={`Branch ${label}`} className="animate-rise-in">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between lg:gap-8">
+        <div className="min-w-0 space-y-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span
+              className={`h-3 w-3 shrink-0 rounded-full ${
+                state ? DOT[state.tone] : live ? 'bg-state-success' : 'bg-content-subtle'
+              }`}
+              aria-hidden="true"
+            />
+            <h2 className="text-[1.75rem] font-semibold leading-none tracking-tight text-content">{label}</h2>
+            <span
+              className={`rounded-md px-2 py-1 text-caption font-bold uppercase tracking-wider ${
+                live ? 'bg-state-success/15 text-state-success' : 'bg-surface-overlay text-content-muted'
+              }`}
+            >
+              {live ? 'Live' : 'Test'}
+            </span>
+            {state ? (
+              <span className="text-callout font-medium text-accent">
+                {state.label.replace(/^Test instance /, 'Instance ')}
               </span>
             ) : null}
-            {state ? (
-              <StatusDot tone={state.tone} pulse={state.pulse} size="small">
-                {state.label}
-              </StatusDot>
-            ) : null}
           </div>
-          <p className="max-w-2xl text-meta text-content-muted">{explanation}</p>
-          {url ? (
-            <p className="break-all font-mono text-caption text-content-subtle">
-              {url.replace(/^https?:\/\//, '').replace(/\/$/, '')}
+          {shownUrl ? (
+            <p className="flex items-center gap-2 font-mono text-callout text-content-muted">
+              <span className="break-all">{shownUrl}</span>
+              <button
+                type="button"
+                className="icon-btn h-7 w-7 shrink-0"
+                title="Copy address"
+                aria-label="Copy address"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(url ?? '');
+                  setUrlCopied(true);
+                  setTimeout(() => setUrlCopied(false), 1500);
+                }}
+              >
+                {urlCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              </button>
             </p>
           ) : null}
+          <p className="max-w-2xl text-meta text-content-subtle">{explanation}</p>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {busy && busy !== 'create' ? <Spinner className="h-4 w-4" /> : null}
-          {!live && !instance && isAdmin && repositoryBacked ? (
-            <button
-              type="button"
-              className="btn-secondary btn-sm"
-              disabled={busy !== null}
-              onClick={() => void run('create')}
-            >
-              {busy === 'create' ? (
-                <Spinner className="h-3.5 w-3.5" />
-              ) : (
-                <Play className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-              )}
-              Start a test instance
-            </button>
+        <div className="flex shrink-0 flex-col items-stretch gap-1.5 lg:items-end">
+          <div className="flex flex-wrap items-center gap-2">
+            {busy && busy !== 'create' ? <Spinner className="h-4 w-4" /> : null}
+            {!live && !instance && isAdmin && repositoryBacked ? (
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={busy !== null}
+                onClick={() => void run('create')}
+              >
+                {busy === 'create' ? (
+                  <Spinner className="h-3.5 w-3.5" />
+                ) : (
+                  <Play className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                )}
+                Start a test instance
+              </button>
+            ) : null}
+            {url ? (
+              <a href={url} target="_blank" rel="noopener noreferrer" className="btn-secondary">
+                Open in Odoo
+                <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+              </a>
+            ) : null}
+            {onToggleBrowser ? (
+              <button
+                type="button"
+                className={`btn-secondary ${browserOpen ? 'bg-surface-overlay' : ''}`}
+                aria-pressed={browserOpen}
+                onClick={onToggleBrowser}
+                title="Open a browser beside the conversation"
+              >
+                {browserOpen ? 'Hide browser' : 'Browser'}
+              </button>
+            ) : null}
+            {canDeploy ? (
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => setDeployOpen(true)}
+                disabled={busy !== null}
+              >
+                <Rocket className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                Deploy to production
+              </button>
+            ) : null}
+            {menu.length > 0 ? <ActionMenu items={menu} label={`More actions for ${label}`} /> : null}
+          </div>
+          {deployBlocked && isAdmin ? (
+            <p className="text-meta text-state-waiting">{deployBlocked}</p>
           ) : null}
-          {url ? (
-            <a href={url} target="_blank" rel="noopener noreferrer" className="btn-secondary btn-sm">
-              Open in Odoo
-              <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-            </a>
-          ) : null}
-          {canDeploy ? (
-            <button
-              type="button"
-              className="btn-primary btn-sm"
-              onClick={() => setDeployOpen(true)}
-              disabled={busy !== null}
-            >
-              <Rocket className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-              Deploy to production
-            </button>
-          ) : null}
-          {menu.length > 0 ? <ActionMenu items={menu} label={`More actions for ${label}`} /> : null}
         </div>
       </div>
 
