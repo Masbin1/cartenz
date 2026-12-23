@@ -7,7 +7,7 @@ import {
   type ToolCallOutcome,
 } from '../model/model-provider.interface';
 import { buildSystemPrompt } from '../model/prompt-assembly';
-import { buildModuleAnalysisInstruction } from '../module-migration/module-analysis-instruction';
+import { buildModuleMigrateInstruction } from '../module-migration/module-analysis-instruction';
 import { ModelProviderResolver } from '../model/model-provider-resolver';
 import { ToolRegistry } from '../tools/tool-registry';
 import type { ExecutionMode } from '../executors/execution-mode';
@@ -208,7 +208,7 @@ export class ChatLoop {
         // ADR-098: only when a module came with the task, and only here, where
         // the module tools can exist (odoo_online).
         input.executionMode === 'odoo_online' && input.hasModule
-          ? `\n\n${buildModuleAnalysisInstruction()}`
+          ? `\n\n${buildModuleMigrateInstruction()}`
           : ''
       }`,
       parts: this.buildParts(input),
