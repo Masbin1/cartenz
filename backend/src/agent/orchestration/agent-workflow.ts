@@ -1477,6 +1477,7 @@ export class AgentWorkflow {
         branch: workspace.branch,
         odooVersion: snapshot.odooVersion,
         agentPermissions: snapshot.agentPermissions,
+        hasModule: snapshot.hasModule,
         executionMode: snapshot.executionMode,
         ...await (async () => {
           const [documents, conversationContext, projectHistory, priorProgress] = await Promise.all([

@@ -81,6 +81,7 @@ ADR-077 to ADR-079 were never used; the gap is deliberate.
 | [ADR-094](ADR-094-odoo-online-verification-pass.md) | Odoo Online tasks verify what they built, not just that Odoo accepted it | Accepted |
 | [ADR-095](ADR-095-task-kind-classifier-everywhere.md) | One toggle-free task mode, testing always runs | Accepted |
 | [ADR-097](ADR-097-odoo-online-plan-approval-is-final.md) | On Odoo Online, the plan approval is the only approval — no confirmation step inside a plan | Proposed |
+| [ADR-098](../features/module-to-online/ADR-098-module-to-online-migration.md) | Module-to-Online migration as a first-class task kind | Draft |
 
 ## Odoo Online
 

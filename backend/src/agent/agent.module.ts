@@ -8,6 +8,8 @@ import { RealGitTools } from './tools/real/git.tools';
 import { RealOdooTools } from './tools/real/odoo.tools';
 import { OdooOnlineTools } from './tools/real/odoo-online.tools';
 import { BrowserTools } from './tools/real/browser.tools';
+import { ModuleTools } from './tools/real/module.tools';
+import { ModuleArchiveStore } from './module-migration/module-archive.store';
 import { ProjectRecordsClient } from './on-premise/project-records-client';
 import { ProjectHistoryTools } from './tools/real/project-history.tools';
 import { OdooOnlineClient } from './odoo-online/odoo-online-client';
@@ -74,6 +76,8 @@ import { ProjectsModule } from '../modules/projects/projects.module';
     ProjectRecordsClient,
     ProjectHistoryTools,
     BrowserTools,
+    ModuleTools,
+    ModuleArchiveStore,
     OdooOnlineClient,
     GitHubClient,
     ToolRegistry,
@@ -114,6 +118,7 @@ import { ProjectsModule } from '../modules/projects/projects.module';
     ProjectMemoryService,
     OdooProjectAnalyser,
     ModelCallRecorder,
+    ModuleArchiveStore,
     TaskKindClassifier,
     ExecutorRegistry,
     AGENT_ORCHESTRATOR,

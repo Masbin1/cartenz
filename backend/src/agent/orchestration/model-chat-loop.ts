@@ -7,6 +7,7 @@ import {
   type ToolCallOutcome,
 } from '../model/model-provider.interface';
 import { buildSystemPrompt } from '../model/prompt-assembly';
+import { buildModuleAnalysisInstruction } from '../module-migration/module-analysis-instruction';
 import { ModelProviderResolver } from '../model/model-provider-resolver';
 import { ToolRegistry } from '../tools/tool-registry';
 import type { ExecutionMode } from '../executors/execution-mode';
@@ -42,6 +43,8 @@ export interface ChatLoopInput {
   readonly projectId?: string;
   /** This project may only use on-host models (ADR-055). */
   readonly localProviderOnly?: boolean;
+  /** An Odoo module (.zip) was uploaded with this task (ADR-098). */
+  readonly hasModule?: boolean;
   /** User-selected model entry (ADR-057). Null = auto-chain. */
   readonly modelEntryId?: string | null;
   readonly modelEntryKind?: 'row' | 'combo' | null;
@@ -201,6 +204,12 @@ export class ChatLoop {
     const result = await provider.runToolLoop({
       system: `${system}\n\n${CHAT_INSTRUCTION}${
         input.executionMode === 'odoo_online' ? `\n\n${ODOO_ONLINE_CHAT_INSTRUCTION}` : ''
+      }${
+        // ADR-098: only when a module came with the task, and only here, where
+        // the module tools can exist (odoo_online).
+        input.executionMode === 'odoo_online' && input.hasModule
+          ? `\n\n${buildModuleAnalysisInstruction()}`
+          : ''
       }`,
       parts: this.buildParts(input),
       tools,

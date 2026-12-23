@@ -252,14 +252,21 @@ function safeParse(text: string): unknown {
  * Content-Type, and the browser sets the multipart boundary itself. The token
  * and refresh handling mirror `request`.
  */
-async function uploadRequest<T>(path: string, file: File): Promise<T> {
+async function uploadRequest<T>(
+  path: string,
+  file: File,
+  options: { field?: string; fields?: Record<string, string> } = {},
+): Promise<T> {
   const send = async (): Promise<Response> => {
     const headers: Record<string, string> = {};
     const token = tokenStore.access;
     if (token) headers.Authorization = `Bearer ${token}`;
 
+    // The text fields go first: multer stops reading text fields once the file
+    // has been read, so a field sent after it would be lost.
     const form = new FormData();
-    form.append('file', file, file.name);
+    for (const [name, value] of Object.entries(options.fields ?? {})) form.append(name, value);
+    form.append(options.field ?? 'file', file, file.name);
 
     return fetch(`${BASE}${path}`, {
       method: 'POST',
@@ -1321,6 +1328,26 @@ export const api = {
   },
 
   tasks: {
+    /**
+     * A conversation that carries an Odoo module (.zip), which the agent reads and
+     * reports on (ADR-098). Odoo Online projects only; nothing is written.
+     */
+    createWithModule: (
+      projectId: string,
+      file: File,
+      fields: { prompt?: string; sessionId?: string; environmentId?: string },
+    ) =>
+      uploadRequest<{ task_id: string; id: string; status: string; sessionId: string }>(
+        `/projects/${projectId}/tasks/module`,
+        file,
+        {
+          field: 'module',
+          fields: Object.fromEntries(
+            Object.entries(fields).filter((entry): entry is [string, string] => Boolean(entry[1])),
+          ),
+        },
+      ),
+
     listForProject: (projectId: string) =>
       request<TaskSummary[]>(`/projects/${projectId}/tasks`),
 

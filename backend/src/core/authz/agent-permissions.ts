@@ -22,6 +22,7 @@ export const AGENT_PERMISSIONS = [
   'restart_odoo',
   'production_deploy',
   'browser_control',
+  'module_read',
 ] as const;
 
 export type AgentPermission = (typeof AGENT_PERMISSIONS)[number];
@@ -63,6 +64,11 @@ export const DEFAULT_AGENT_PERMISSIONS: Readonly<Record<AgentPermission, boolean
   // the record surface's deny-list or caps apply inside it, so it is never on by
   // default and never inherited from the record permissions.
   browser_control: false,
+  // Reading the module (.zip) a person uploaded with a task (ADR-098). Read-only
+  // and confined to that archive, but off by default like every capability that
+  // is not part of the ordinary read surface: it is switched on for the one task
+  // that carries a module (see TaskModuleService), not inherited by the project.
+  module_read: false,
 };
 
 /**

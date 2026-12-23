@@ -2219,6 +2219,13 @@ export class ProjectsService {
         rejected.push(`${key} is not a recognised agent permission`);
         continue;
       }
+      // Not a project setting (ADR-098): it is on for the one task that carries an
+      // uploaded module and is derived per task. Storing it here would show a
+      // switch that does nothing.
+      if (key === 'module_read') {
+        rejected.push('module_read is set per task by uploading a module, not per project');
+        continue;
+      }
       if (typeof value !== 'boolean') {
         rejected.push(`${key} must be true or false`);
         continue;

@@ -2,6 +2,7 @@ import {
   bigint,
   bigserial,
   boolean,
+  customType,
   index,
   integer,
   jsonb,
@@ -1719,6 +1720,28 @@ export const projectBranchInstances = pgTable(
   }),
 );
 export type ProjectBranchInstanceRow = typeof projectBranchInstances.$inferSelect;
+
+/** Postgres `bytea` as a Node Buffer (drizzle has no built-in for it). */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType() {
+    return 'bytea';
+  },
+});
+
+/**
+ * An uploaded Odoo module (a .zip) attached to a task (ADR-098). One per task,
+ * removed with it (ON DELETE CASCADE). Read only through ModuleArchive.
+ */
+export const taskModuleArchives = pgTable('task_module_archives', {
+  taskId: uuid('task_id')
+    .primaryKey()
+    .references(() => agentTasks.id, { onDelete: 'cascade' }),
+  filename: text('filename').notNull(),
+  byteSize: integer('byte_size').notNull(),
+  content: bytea('content').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+export type TaskModuleArchiveRow = typeof taskModuleArchives.$inferSelect;
 
 /**
  * "Restore database": an Odoo backup zip an admin uploaded, loaded as an extra

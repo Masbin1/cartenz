@@ -487,3 +487,28 @@ export const ODOO_AGGREGATE_RECORDS_SCHEMA = {
   required: ['model', 'fields', 'groupBy'],
   additionalProperties: false,
 } as const;
+
+
+/**
+ * Module migration (ADR-098). The two tools read the archive uploaded with the
+ * task; neither takes anything that could name another task's archive.
+ */
+export const MODULE_LIST_FILES_SCHEMA = {
+  type: 'object' as const,
+  properties: {},
+  required: [],
+  additionalProperties: false,
+};
+
+export const MODULE_READ_FILE_SCHEMA = {
+  type: 'object' as const,
+  properties: {
+    path: {
+      type: 'string',
+      description: 'File path relative to the module root, as returned by module_list_files',
+      maxLength: 512,
+    },
+  },
+  required: ['path'],
+  additionalProperties: false,
+};

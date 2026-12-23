@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -9,8 +10,14 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
 import { TasksService } from './tasks.service';
+import { ModuleMigrationService } from './module-migration.service';
+import { MODULE_LIMITS } from '../../agent/module-migration/module-archive';
 import { CancelTaskDto, CreateTaskDto } from './dto/task.dto';
 import { CurrentUser } from '../../core/http/current-user.decorator';
 import type { AuthenticatedUser } from '../../core/authz/authenticated-user';
@@ -27,6 +34,7 @@ import type { AppConfig } from '../../core/config/configuration';
 export class TasksController {
   constructor(
     private readonly tasks: TasksService,
+    private readonly moduleMigration: ModuleMigrationService,
     private readonly registry: ToolRegistry,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
@@ -39,6 +47,35 @@ export class TasksController {
     @Body() dto: CreateTaskDto,
   ) {
     return this.tasks.create(user, projectId, dto);
+  }
+
+  /**
+   * A task that carries an uploaded Odoo module (ADR-098): the agent reads it and
+   * reports what could be brought to this Odoo Online instance. multipart/form-data,
+   * a `module` file (.zip) and a `prompt`; the prompt is optional and defaults to
+   * a plain request to analyse the module.
+   *
+   * Nothing is written to the instance. Refused before any task exists when the
+   * file is not a usable module, so a bad upload leaves no half-made request.
+   */
+  @Post('projects/:projectId/tasks/module')
+  @HttpCode(HttpStatus.CREATED)
+  @UseInterceptors(
+    FileInterceptor('module', {
+      storage: memoryStorage(),
+      limits: { fileSize: MODULE_LIMITS.archiveBytes, files: 1 },
+    }),
+  )
+  createWithModule(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body() body: { prompt?: string; sessionId?: string; environmentId?: string },
+  ) {
+    if (!file) {
+      throw new BadRequestException('A module file (.zip) is required in the "module" field.');
+    }
+    return this.moduleMigration.createTask(user, projectId, file, body);
   }
 
   @Get('projects/:projectId/tasks')

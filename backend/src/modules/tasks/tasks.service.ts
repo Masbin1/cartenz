@@ -93,7 +93,19 @@ export class TasksService {
     return connection ?? null;
   }
 
-  async create(user: AuthenticatedUser, projectId: string, dto: CreateTaskDto) {
+  /**
+   * `beforeStart` runs after the task row exists and before the task is queued.
+   * It is how a task that needs something stored for it (an uploaded module,
+   * ADR-098) gets it there before a worker can pick the task up. If it throws,
+   * the half-made task is removed and the error is rethrown, so a failed upload
+   * leaves nothing behind that a person would see as a stuck request.
+   */
+  async create(
+    user: AuthenticatedUser,
+    projectId: string,
+    dto: CreateTaskDto,
+    beforeStart?: (taskId: string) => Promise<void>,
+  ) {
     // Which product shape this task is (ADR-029). `change` is the existing
     // development run; `chat` answers a question. An approved write in a chat is
     // committed and pushed by the platform afterwards (ADR-053), but the chat
@@ -353,6 +365,15 @@ export class TasksService {
         branch: environment.branch,
       },
     });
+
+    if (beforeStart) {
+      try {
+        await beforeStart(task.id);
+      } catch (error) {
+        await this.database.db.delete(agentTasks).where(eq(agentTasks.id, task.id));
+        throw error;
+      }
+    }
 
     // Enqueue after the record is committed, so the worker cannot read a task
     // that does not yet exist.

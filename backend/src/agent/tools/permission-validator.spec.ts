@@ -382,6 +382,8 @@ describe('tool registry', () => {
       'git_status',
       'list_directory',
       'list_modules',
+      'module_list_files',
+      'module_read_file',
       'odoo_add_field_to_view',
       'odoo_aggregate_records',
       'odoo_create_field',

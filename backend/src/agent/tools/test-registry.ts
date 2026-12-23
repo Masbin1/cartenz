@@ -4,6 +4,8 @@ import { RealGitTools } from './real/git.tools';
 import { RealOdooTools } from './real/odoo.tools';
 import { OdooOnlineTools } from './real/odoo-online.tools';
 import { BrowserTools } from './real/browser.tools';
+import { ModuleTools } from './real/module.tools';
+import type { ModuleArchiveStore } from '../module-migration/module-archive.store';
 import type { RedisService } from '../../core/redis/redis.service';
 import { ProjectRecordsClient } from '../on-premise/project-records-client';
 import { ProjectHistoryTools } from './real/project-history.tools';
@@ -80,5 +82,6 @@ export function buildTestToolRegistry(): ToolRegistry {
     new OdooOnlineTools(new OdooOnlineClient(), onPremiseRecords, database, secrets),
     new ProjectHistoryTools(tasks),
     new BrowserTools({ client: { get: refuse('Redis.get') } } as unknown as RedisService),
+    new ModuleTools({ get: refuse('ModuleArchiveStore.get') } as unknown as ModuleArchiveStore),
   );
 }

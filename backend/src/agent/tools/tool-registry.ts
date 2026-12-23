@@ -6,6 +6,7 @@ import { RealOdooTools } from './real/odoo.tools';
 import { OdooOnlineTools } from './real/odoo-online.tools';
 import { ProjectHistoryTools } from './real/project-history.tools';
 import { BrowserTools } from './real/browser.tools';
+import { ModuleTools } from './real/module.tools';
 import { VALIDATION_TOOLS } from './simulated/validation.tools';
 
 /**
@@ -36,6 +37,7 @@ export class ToolRegistry {
     odooOnlineTools: OdooOnlineTools,
     projectHistoryTools: ProjectHistoryTools,
     browserTools: BrowserTools,
+    moduleTools: ModuleTools,
   ) {
     this.registerAll([
       ...repositoryTools.definitions,
@@ -44,6 +46,7 @@ export class ToolRegistry {
       ...odooOnlineTools.definitions,
       ...projectHistoryTools.definitions,
       ...browserTools.definitions,
+      ...moduleTools.definitions,
       ...VALIDATION_TOOLS,
     ]);
 

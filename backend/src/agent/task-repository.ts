@@ -10,6 +10,7 @@ import {
   approvals,
   projectEnvironments,
   projects,
+  taskModuleArchives,
 } from '../core/database/schema';
 import { AuditService } from '../core/audit/audit.service';
 import { AUDIT_EVENTS } from '../core/audit/audit-events';
@@ -110,6 +111,8 @@ export interface TaskExecutionSnapshot {
   readonly odooOnlineUrl: string | null;
   readonly plan: ImplementationPlan | null;
   readonly agentPermissions: Record<AgentPermission, boolean>;
+  /** An Odoo module (.zip) was uploaded with this task (ADR-098). */
+  readonly hasModule: boolean;
   /** Only on-host models for this project (ADR-055). */
   readonly localProviderOnly: boolean;
   /**
@@ -204,6 +207,14 @@ export class TaskRepository {
      * Recorded on the task at creation, so a change to the project's environments
      * afterwards does not silently redirect a task that is already running.
      */
+    // Whether a module was uploaded with this task. A key lookup, not the archive.
+    const [moduleRow] = await this.database.db
+      .select({ taskId: taskModuleArchives.taskId })
+      .from(taskModuleArchives)
+      .where(eq(taskModuleArchives.taskId, taskId))
+      .limit(1);
+    const hasModule = Boolean(moduleRow);
+
     const [environment] = row.environmentId
       ? await this.database.db
           .select({
@@ -304,7 +315,14 @@ export class TaskRepository {
       onPremiseProjectPath,
       odooOnlineUrl: readOdooOnlineUrl(access.connectionMetadata),
       plan: (row.plan as ImplementationPlan | null) ?? null,
-      agentPermissions: resolveAgentPermissions(row.agentPermissions),
+      // module_read is not a project setting: it is on for exactly the task that
+      // carries an uploaded module (ADR-098), and for no other. Derived here, per
+      // snapshot, so it cannot leak into another task through the project row.
+      agentPermissions: {
+        ...resolveAgentPermissions(row.agentPermissions),
+        module_read: hasModule,
+      },
+      hasModule,
       localProviderOnly: row.localProviderOnly,
       modelEntryId: row.modelEntryId ?? null,
       modelEntryKind: (row.modelEntryKind as 'row' | 'combo' | null) ?? null,

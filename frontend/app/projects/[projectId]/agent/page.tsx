@@ -9,6 +9,7 @@ import {
   MessagesSquare,
   PanelLeft,
   PanelRight,
+  Package,
   Paperclip,
   Plus,
   Sparkles,
@@ -137,6 +138,7 @@ export default function AgentWorkspacePage() {
   const [detailsOpen, setDetailsOpen] = useStoredFlag('cartenz.agent.detailsOpen');
   const [browserOpen, setBrowserOpen] = useStoredFlag('cartenz.agent.browserOpen');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const moduleInputRef = useRef<HTMLInputElement>(null);
 
   const { events, connected } = useTaskStream(selectedTaskId);
   const promptRef = useRef<HTMLTextAreaElement>(null);
@@ -426,6 +428,39 @@ export default function AgentWorkspacePage() {
     void loadThread(sessionId);
     void loadSessions();
   }, [latestSequence, selectedTaskId, sessionId, loadTask, loadThread, loadSessions]);
+
+  /**
+   * Sends an Odoo module (.zip) for analysis (ADR-098). The words in the composer
+   * go with it as the request; with none, the server uses a plain default. The
+   * agent reads the module and replies with what could be brought to this Odoo
+   * Online instance, and changes nothing.
+   */
+  const handleModuleUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (moduleInputRef.current) moduleInputRef.current.value = '';
+    if (!file) return;
+
+    setError(null);
+    setSubmitting(true);
+    try {
+      const created = await api.tasks.createWithModule(projectId, file, {
+        prompt: prompt.trim() || undefined,
+        sessionId: sessionId || undefined,
+        environmentId: environmentId || undefined,
+      });
+      setSessionId(created.sessionId);
+      setPrompt('');
+      setSelectedTaskId(created.id);
+      syncUrl(created.sessionId, created.id);
+      await loadThread(created.sessionId);
+      await loadSessions();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'The module could not be uploaded.');
+    } finally {
+      setSubmitting(false);
+      promptRef.current?.focus();
+    }
+  };
 
   const submitPrompt = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -1083,6 +1118,30 @@ export default function AgentWorkspacePage() {
                         <span className="tabular-nums text-content">{attachedIds.size}</span>
                       ) : null}
                     </button>
+
+                    {/* ADR-098: Odoo Online only, the one mode the module tools exist in. */}
+                    {project.projectType === 'odoo_online' ? (
+                      <>
+                        <input
+                          ref={moduleInputRef}
+                          type="file"
+                          accept=".zip,application/zip,application/x-zip-compressed"
+                          onChange={(event) => void handleModuleUpload(event)}
+                          className="hidden"
+                          aria-label="Odoo module (.zip)"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => moduleInputRef.current?.click()}
+                          disabled={submitting || composerLocked}
+                          className="btn-ghost btn-sm"
+                          title="Upload an Odoo module (.zip). The agent reads it and reports what could be brought to this Odoo Online instance. Nothing is changed."
+                        >
+                          <Package className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                          <span className="hidden sm:inline">Module</span>
+                        </button>
+                      </>
+                    ) : null}
 
                     {/* ADR-021/038: Odoo Online always carries exactly one
                         placeholder environment with nothing real to pick -

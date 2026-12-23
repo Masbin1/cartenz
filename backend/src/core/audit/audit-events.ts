@@ -114,6 +114,7 @@ export const AUDIT_EVENTS = {
   PROJECT_DOCUMENT_DELETED: 'project.document_deleted',
 
   TASK_CREATED: 'task.created',
+  TASK_MODULE_UPLOADED: 'task.module_uploaded',
   TASK_STARTED: 'task.started',
   TASK_TRANSITIONED: 'task.transitioned',
   TASK_COMPLETED: 'task.completed',
