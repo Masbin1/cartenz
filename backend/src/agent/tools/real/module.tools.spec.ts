@@ -19,22 +19,47 @@ const context = (taskId = 'task-1'): ToolExecutionContext =>
 function tools(byTask: Record<string, ModuleArchive>) {
   const store = {
     get: async (taskId: string) => byTask[taskId] ?? null,
+    put: async () => byTask['task-1']!,
+    getRawBytes: async () => null,
+    getFilename: async () => 'demo.zip',
+    putTransformed: () => undefined,
   } as unknown as ModuleArchiveStore;
   const module = new ModuleTools(store);
-  const [list, read] = module.definitions;
-  return { list, read };
+  const [list, read, transform] = module.definitions;
+  return { list, read, transform };
 }
 
 describe('ModuleTools', () => {
-  it('declares the module_read permission and odoo_online only, on both tools', () => {
-    const { list, read } = tools({});
-    for (const tool of [list, read]) {
+  it('declares the module_read permission and odoo_online only, on all three tools', () => {
+    const { list, read, transform } = tools({});
+    for (const tool of [list, read, transform]) {
       expect(tool.permission).toBe('module_read');
       expect(tool.modes).toEqual(['odoo_online']);
       expect(tool.leavesPlatform).toBe(false);
       expect(tool.simulated).toBe(false);
       expect(tool.availableToModel).toBe(true);
     }
+  });
+
+  it('module_transform renames models and returns a report', async () => {
+    const mine = await archive({
+      '__manifest__.py': "{'name': 'Test', 'depends': ['base']}",
+      'models/__init__.py': 'from . import partner',
+      'models/partner.py': [
+        'from odoo import models, fields',
+        "class TestPartner(models.Model):",
+        "    _name = 'test.partner'",
+        "    full_name = fields.Char(string='Full Name')",
+      ].join('\n'),
+    });
+    const { transform } = tools({ 'task-1': mine });
+    const raw = await transform.execute({} as never, context('task-1'));
+    const result = raw as { modelRenames: { original: string; transformed: string }[]; fieldRenames: { original: string; transformed: string }[]; newModuleName: string };
+    expect(result.modelRenames).toHaveLength(1);
+    expect(result.modelRenames[0]).toMatchObject({ original: 'test.partner', transformed: 'x_test_partner' });
+    expect(result.fieldRenames).toHaveLength(1);
+    expect(result.fieldRenames[0]).toMatchObject({ original: 'full_name', transformed: 'x_full_name' });
+    expect(result.newModuleName).toMatch(/^x_/);
   });
 
   it('lists the files of the task’s own module', async () => {

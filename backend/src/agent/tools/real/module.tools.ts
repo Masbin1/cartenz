@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { ModuleArchiveError, requestedPath } from '../../module-migration/module-archive';
+import { ModuleArchive, ModuleArchiveError, requestedPath } from '../../module-migration/module-archive';
 import { ModuleArchiveStore } from '../../module-migration/module-archive.store';
-import { MODULE_LIST_FILES_SCHEMA, MODULE_READ_FILE_SCHEMA } from '../tool-schemas';
+import { transformModule } from '../../module-migration/module-transformer';
+import { MODULE_LIST_FILES_SCHEMA, MODULE_READ_FILE_SCHEMA, MODULE_TRANSFORM_SCHEMA } from '../tool-schemas';
 import type { AnyToolDefinition, ToolDefinition, ToolExecutionContext } from '../tool.interface';
 
 /**
@@ -21,7 +22,7 @@ export class ModuleTools {
   constructor(private readonly archives: ModuleArchiveStore) {}
 
   get definitions(): readonly AnyToolDefinition[] {
-    return [this.listFiles, this.readFile];
+    return [this.listFiles, this.readFile, this.transform];
   }
 
   private async archiveFor(context: ToolExecutionContext) {
@@ -54,6 +55,53 @@ export class ModuleTools {
         moduleRoot: listing.moduleRoot,
         totalFiles: listing.totalFiles,
         directories: listing.directories,
+      };
+    },
+  };
+
+  private readonly transform: ToolDefinition<Record<string, never>> = {
+    name: 'module_transform',
+    description:
+      'Rewrite the uploaded Odoo module so it is compatible with Odoo Online. ' +
+      'Renames models without x_ prefix, renames custom fields without x_ prefix, ' +
+      'fixes Odoo 19 view syntax (<tree> → <list>, oe_chatter div → <chatter/>), ' +
+      'and flags items that cannot be transformed (controllers, PDF reports, method overrides). ' +
+      'Returns a transform report. The result replaces the original module for all ' +
+      'subsequent module_list_files and module_read_file calls in this task. ' +
+      'Call this once after Phase 1 analysis, before deploying.',
+    permission: 'module_read',
+    modes: ['odoo_online'],
+    leavesPlatform: false,
+    simulated: false,
+    parameters: MODULE_TRANSFORM_SCHEMA,
+    availableToModel: true,
+    validate: () => null,
+    execute: async (_input, context) => {
+      const archive = await this.archiveFor(context);
+
+      // Retrieve the raw ZIP bytes so binary files can be copied verbatim.
+      const rawBytes = await this.archives.getRawBytes(context.taskId);
+
+      const originalFilename = await this.archives.getFilename(context.taskId);
+      const result = await transformModule(archive, originalFilename, rawBytes ?? undefined);
+
+      // Parse the transformed ZIP as a new ModuleArchive so read tools use it.
+      const transformedArchive = await ModuleArchive.open(result.zipBuffer, `${result.newModuleName}.zip`);
+      this.archives.putTransformed(context.taskId, transformedArchive, result.zipBuffer, `${result.newModuleName}.zip`);
+
+      // Swap the cache so subsequent module_list_files and module_read_file
+      // calls see the transformed content, not the original.
+      await this.archives.put(context.taskId, `${result.newModuleName}.zip`, result.zipBuffer);
+
+      const { report } = result;
+      return {
+        newModuleName: result.newModuleName,
+        filesChanged: report.filesChanged,
+        filesUnchanged: report.filesUnchanged,
+        modelRenames: report.modelRenames,
+        fieldRenames: report.fieldRenames,
+        syntaxFixes: report.syntaxFixes,
+        notTransformable: report.notTransformable,
       };
     },
   };

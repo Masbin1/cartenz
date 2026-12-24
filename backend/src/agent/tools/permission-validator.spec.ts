@@ -384,6 +384,7 @@ describe('tool registry', () => {
       'list_modules',
       'module_list_files',
       'module_read_file',
+      'module_transform',
       'odoo_add_field_to_view',
       'odoo_aggregate_records',
       'odoo_create_field',

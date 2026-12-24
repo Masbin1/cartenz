@@ -27,7 +27,49 @@ export class ModuleArchiveStore {
    */
   private readonly cache = new Map<string, ModuleArchive>();
 
+  /**
+   * Transformed archives, keyed by task id. Stored in memory only — the
+   * transformed ZIP is never persisted; it lasts as long as the task is live.
+   * Populated by `module_transform`, consumed by the deploy phase.
+   */
+  private readonly transformedCache = new Map<string, { archive: ModuleArchive; zipBuffer: Buffer; filename: string }>();
+
   constructor(private readonly database: DatabaseService) {}
+
+  /** Stores a pre-transformed archive for a task (in-memory only). */
+  putTransformed(taskId: string, archive: ModuleArchive, zipBuffer: Buffer, filename: string): void {
+    this.transformedCache.set(taskId, { archive, zipBuffer, filename });
+  }
+
+  /** The task's transformed archive, or null when transform has not been run. */
+  getTransformed(taskId: string): { archive: ModuleArchive; zipBuffer: Buffer; filename: string } | null {
+    return this.transformedCache.get(taskId) ?? null;
+  }
+
+  /** Whether a transformed archive exists for the task. */
+  hasTransformed(taskId: string): boolean {
+    return this.transformedCache.has(taskId);
+  }
+
+  /** The raw ZIP bytes for a task's archive, for binary-file pass-through during transform. */
+  async getRawBytes(taskId: string): Promise<Buffer | null> {
+    const [row] = await this.database.db
+      .select({ content: taskModuleArchives.content })
+      .from(taskModuleArchives)
+      .where(eq(taskModuleArchives.taskId, taskId))
+      .limit(1);
+    return row?.content ?? null;
+  }
+
+  /** The original filename for a task's archive. */
+  async getFilename(taskId: string): Promise<string> {
+    const [row] = await this.database.db
+      .select({ filename: taskModuleArchives.filename })
+      .from(taskModuleArchives)
+      .where(eq(taskModuleArchives.taskId, taskId))
+      .limit(1);
+    return row?.filename ?? 'module.zip';
+  }
 
   /** Validates and stores the archive for a task, replacing any earlier one. */
   async put(taskId: string, filename: string, bytes: Buffer): Promise<ModuleArchive> {

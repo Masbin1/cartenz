@@ -512,3 +512,15 @@ export const MODULE_READ_FILE_SCHEMA = {
   required: ['path'],
   additionalProperties: false,
 };
+
+/**
+ * module_transform: rewrite the uploaded module so it is compatible with Odoo
+ * Online (ADR-098, Phase 2.5). No inputs — the archive is the task's own,
+ * resolved from the execution context.
+ */
+export const MODULE_TRANSFORM_SCHEMA = {
+  type: 'object' as const,
+  properties: {},
+  required: [],
+  additionalProperties: false,
+};

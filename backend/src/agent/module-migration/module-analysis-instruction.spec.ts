@@ -29,10 +29,16 @@ describe('buildModuleMigrateInstruction (ADR-098)', () => {
   });
 
   it('requires a YES confirmation before deploying', () => {
-    expect(text).toContain('WAIT FOR YES BEFORE PROCEEDING');
+    expect(text).toContain('WAIT FOR YES BEFORE DEPLOYING');
     expect(text).toContain('Reply YES to begin deployment.');
     expect(text).toMatch(/Do not proceed until the person replies YES/);
     expect(text).toMatch(/A question is not a YES/);
+  });
+
+  it('tells the agent to call module_transform after phase 1', () => {
+    expect(text).toContain('module_transform');
+    // transform must be mentioned before phase 3 deploy steps
+    expect(text.indexOf('module_transform')).toBeLessThan(text.indexOf('PHASE 3'));
   });
 
   it('covers all 11 deploy steps in order', () => {
