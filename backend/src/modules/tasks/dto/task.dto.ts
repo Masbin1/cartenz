@@ -25,7 +25,7 @@ export const TASK_PROMPT_MAX_CHARS = 100_000;
 export class CreateTaskDto {
   @IsString()
   @IsNotEmpty({ message: 'A prompt is required' })
-  @MinLength(10, { message: 'Describe the change in at least 10 characters' })
+  @MinLength(2, { message: 'Enter at least 2 characters' })
   @MaxLength(TASK_PROMPT_MAX_CHARS, {
     message:
       `A prompt can be at most ${TASK_PROMPT_MAX_CHARS.toLocaleString('en-GB')} characters. ` +
